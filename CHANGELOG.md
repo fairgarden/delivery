@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.1
+
 ## 0.1.0-alpha.0
 
 - Apps have something sent to a member by their account: by email, by mail, by Certified Mail, or by hand. The app writes the HTML and the plain text, and is never told where the person is
