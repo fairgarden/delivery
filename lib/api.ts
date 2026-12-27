@@ -130,7 +130,7 @@ const Tags = z
   .max(10)
   .refine((tags) => new Set(tags).size === tags.length, 'One is there twice.')
   .default([])
-  .meta({ description: 'What kind of thing it is, in a word or two each: `Dues`, `Reminder`. As `campaign`, for what is alike and in no campaign.' })
+  .meta({ description: 'What kind of thing it is, in a word or two each: `Dues`, `Reminder`. As `campaign`, for what is alike and in no campaign. Whoever gets news sees these, and can choose how often they hear of each.' })
 
 const opens = 'Have an email say when it is opened, by a picture of one dot that is put at its end as it is sent: `status.openedAt`. Some mail programs load no pictures, and some load them all before anybody looks, so it says roughly how many read something, and never for certain that one person did. Links are left as they are written.'
 

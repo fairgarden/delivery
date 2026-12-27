@@ -111,6 +111,9 @@ phase-trying = Not sent yet
 phase-sent = Sent
 phase-delivered = Delivered
 phase-failed = Not delivered
+# Over something sent from a preview of the site that uses the same database.
+from-preview = This is from a preview
+from-preview-note = A preview is for trying things out. Its email goes into a mailbox of its own, and to nobody else.
 phase-cancelled = Set aside
 # It goes as often as whoever it is for likes to hear from the organization, or not
 # at all: which of those is not said.
@@ -240,9 +243,12 @@ badge-automatic = Automatic
 #   $app (String) - The app that has it.
 with-app = { $app } has it
 
-## The mailbox, on a computer this is being worked on
+## The mailbox, on a computer this is being worked on, or a preview
 
-mailbox-lede = Email that would have been sent, had there been anything to send it through. It is only here, and only on a computer this is being worked on.
+mailbox-lede = Email that went no further than here. This is a preview, or a computer that this is being worked on.
+# In place of that, on a preview that anybody can open.
+mailbox-open = Anybody can open this preview, so its email is not shown: with a code from it, they could sign in as somebody else.
+mailbox-open-how = Turn on Deployment Protection for the project on Vercel. It can take five minutes to show here.
 mailbox-empty = No email yet
 # Variables:
 #   $from (String) - The name and address it is from.

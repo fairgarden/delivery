@@ -11,7 +11,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     else process.env[name] = value
   }
   vi.resetModules()
-  const [api, incoming, handoff, deliveries, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files] = await Promise.all([
+  const [api, incoming, handoff, deliveries, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files, preview] = await Promise.all([
     import('@fairgarden/delivery/lib/deliveries-api'),
     import('@fairgarden/delivery/lib/incoming'),
     import('@fairgarden/delivery/lib/handoff'),
@@ -31,6 +31,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     import('@fairgarden/delivery/lib/together'),
     import('@fairgarden/delivery/lib/gates'),
     import('@fairgarden/delivery/lib/files'),
+    import('@fairgarden/delivery/lib/preview'),
   ])
   const siteOf = (tenant: string) => site.resolveSite(`host~${tenant}`, new Headers({ host: tenant }))!
   return {
@@ -45,6 +46,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     ...preferences,
     ...settings,
     ...together,
+    ...preview,
     unsubscribe,
     gates,
     files,
@@ -55,6 +57,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     work: (tenant: string, how: Parameters<typeof queue.workThrough>[2] = { waitsFor: 0 }) => queue.workThrough(siteOf(tenant), async () => 'The 11th Street Garden', how),
     /** Have every digest written that is due, and sent no further. */
     gather: (tenant: string) => digests.gatherDue(siteOf(tenant), async () => 'The 11th Street Garden'),
+    letGoOfLate: digests.letGoOfLate,
     siteOf,
     publishedKeys: keys.publishedKeys,
     db: database.db,

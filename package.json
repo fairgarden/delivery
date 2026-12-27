@@ -171,6 +171,10 @@
         "description": "How many emails go out in a second, all told; 5 without it. Resend takes 10, and a new Amazon SES account 1.",
         "example": "5"
       },
+      "FG_DELIVERY_PREVIEW_EMAIL": {
+        "description": "true has previews send real email. Without it, a preview keeps its email in a mailbox of its own, which only the people of the project can open.",
+        "example": "true"
+      },
       "FG_DELIVERY_RESEND_WEBHOOK_SECRET": {
         "description": "What Resend signs its webhooks with, which say that an email arrived or bounced.",
         "sensitive": true

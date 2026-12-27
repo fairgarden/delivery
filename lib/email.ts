@@ -16,9 +16,10 @@ import type { Site } from './site.ts'
  *
  * With none, on a computer this is being worked on, it goes into a mock
  * mailbox that `/dev/mailbox` shows, whole, so that a sign-in can be finished
- * there. On a public host nothing is sent: anyone who could read that mailbox
- * could sign in as anyone. `FG_DELIVERY_MOCK_EMAIL=true` has one all the same,
- * for a demo.
+ * there. So it does on a preview, whatever there is to send it through: see
+ * `preview.ts` for who can open that. On any other public host nothing is sent:
+ * anyone who could read that mailbox could sign in as anyone.
+ * `FG_DELIVERY_MOCK_EMAIL=true` has one all the same, for a demo.
  */
 
 export interface Message {
@@ -79,6 +80,7 @@ const isLocalSite = (site: Site) => isAtHome() && isLocalHost(new URL(site.url).
 /** What there is to send a site's email through, whether or not anything says who it is from: the same for every site, but on a computer this is being worked on. */
 export const carrierAt = (site: Site | undefined): Provider | undefined => {
   const { email } = getConfig()
+  if (!email.isReal) return 'mock'
   if (email.smtpUrl) return 'smtp'
   if (email.ses) return 'ses'
   if (email.resendApiKey) return 'resend'

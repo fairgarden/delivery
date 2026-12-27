@@ -4,7 +4,7 @@ import { Alert } from '@fairgarden/design/feedback/alert'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { signInHref } from '@fairgarden/delivery/lib/href'
 import { namesOf } from '@fairgarden/delivery/lib/people'
-import { choicesOf, nextFor, writersTo } from '@fairgarden/delivery/lib/preferences'
+import { choicesOf, heardBy, nextFor } from '@fairgarden/delivery/lib/preferences'
 import { paperDigestsOf } from '@fairgarden/delivery/lib/settings'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { Note, Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
@@ -23,7 +23,7 @@ export default async function PreferencesPage({ params, searchParams }: PageProp
   const { site, place, sub, overseer } = await memberOf(params, '/preferences')
   const { tenant } = site
   const [kept, paper, next, brand, { said, error }] = await Promise.all([choicesOf(tenant, sub), paperDigestsOf(tenant), nextFor(tenant, sub), brandOf(site, place), searchParams])
-  const [writers, names, somebody] = await Promise.all([writersTo(tenant, sub, kept), namesOf(tenant, [kept.changedBy, kept.openedBy].flatMap((each) => each ?? [])), Locale.Somebody.text()])
+  const [heard, names, somebody] = await Promise.all([heardBy(tenant, sub, kept), namesOf(tenant, [kept.changedBy, kept.openedBy].flatMap((each) => each ?? [])), Locale.Somebody.text()])
   return (
     <Page title={<Locale.YourChoices />}>
       <SignInFailed error={error} />
@@ -37,7 +37,7 @@ export default async function PreferencesPage({ params, searchParams }: PageProp
           <LocalePreferences.Next on={next} />
         </p>
       ) : null}
-      <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} writers={writers} named={brand?.name ?? tenant} paper={paper} save={saveMine.bind(null, place)} />
+      <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} heard={heard} named={brand?.name ?? tenant} paper={paper} save={saveMine.bind(null, place)} />
       <Stack tight>
         <Note>
           <LocalePreferences.NobodyTold />

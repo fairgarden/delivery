@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { after } from 'next/server'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
-import { choicesOf, somebodyAt, wereOpened, writersTo } from '@fairgarden/delivery/lib/preferences'
+import { choicesOf, heardBy, somebodyAt, wereOpened } from '@fairgarden/delivery/lib/preferences'
 import { paperDigestsOf } from '@fairgarden/delivery/lib/settings'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { overseerOf, type PageProps } from '@fairgarden/delivery/lib/viewer'
@@ -25,7 +25,7 @@ export default async function TheirSheetPage({ params }: Props) {
   if (!who) notFound()
   if (account !== sub) after(() => wereOpened(tenant, account, sub))
   const kept = await choicesOf(tenant, account)
-  const [writers, paper, brand] = await Promise.all([writersTo(tenant, account, kept), paperDigestsOf(tenant), brandOf(site, place)])
+  const [heard, paper, brand] = await Promise.all([heardBy(tenant, account, kept), paperDigestsOf(tenant), brandOf(site, place)])
   return (
     <Sheet
       trail={[
@@ -34,7 +34,7 @@ export default async function TheirSheetPage({ params }: Props) {
       ]}
       who={who.name ?? undefined}
       kept={kept}
-      writers={writers}
+      heard={heard}
       named={brand?.name ?? tenant}
       paper={paper}
       url={`${site.url}/preferences`.replace(/^https?:\/\//, '')}

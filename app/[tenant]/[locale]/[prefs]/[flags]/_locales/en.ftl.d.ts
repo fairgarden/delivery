@@ -455,6 +455,20 @@ export interface Messages {
    */
   PhaseFailed: Message<Record<never, never>>
   /**
+   * Over something sent from a preview of the site that uses the same database.
+   *
+   * ```ftl
+   * from-preview = This is from a preview
+   * ```
+   */
+  FromPreview: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * from-preview-note = A preview is for trying things out. Its email goes into a mailbox of its own, and to nobody else.
+   * ```
+   */
+  FromPreviewNote: Message<Record<never, never>>
+  /**
    * ```ftl
    * phase-cancelled = Set aside
    * ```
@@ -1001,10 +1015,24 @@ export interface Messages {
   }>
   /**
    * ```ftl
-   * mailbox-lede = Email that would have been sent, had there been anything to send it through. It is only here, and only on a computer this is being worked on.
+   * mailbox-lede = Email that went no further than here. This is a preview, or a computer that this is being worked on.
    * ```
    */
   MailboxLede: Message<Record<never, never>>
+  /**
+   * In place of that, on a preview that anybody can open.
+   *
+   * ```ftl
+   * mailbox-open = Anybody can open this preview, so its email is not shown: with a code from it, they could sign in as somebody else.
+   * ```
+   */
+  MailboxOpen: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * mailbox-open-how = Turn on Deployment Protection for the project on Vercel. It can take five minutes to show here.
+   * ```
+   */
+  MailboxOpenHow: Message<Record<never, never>>
   /**
    * ```ftl
    * mailbox-empty = No email yet

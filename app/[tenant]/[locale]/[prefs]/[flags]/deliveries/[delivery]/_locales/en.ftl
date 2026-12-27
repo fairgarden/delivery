@@ -120,6 +120,9 @@ blacked-out = There was a code or a link in it that lets somebody in. It is blac
 
 ## What happened
 
+# After why it did not arrive, for an email that one mail server took and another sent back.
+came-back-late = It was marked as arrived before that.
+
 history = What happened
 # Each is after somebody's name, or is a sentence of its own where nobody did it.
 # Variables:
@@ -142,6 +145,7 @@ act-tried-again-by = had it tried again.
 act-held = It goes by how often they like to hear from you.
 act-gathered = It was put together from what was waiting for them.
 act-on-paper = It goes on paper, as they asked.
+act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this has a day to be read by.
 # Variables:
 #   $to (String) - The address it went to.
 went-to = It went to { $to }.

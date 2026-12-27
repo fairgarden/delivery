@@ -1,4 +1,4 @@
-import type { Category, GroupChoice, InShort, Often } from './schema.ts'
+import type { Category, Choice, InShort, Often } from './schema.ts'
 
 /**
  * When something goes, by what it is and how often whoever gets it likes to
@@ -15,11 +15,13 @@ export interface Choices {
   often: Often
   /** What brings their digest. `Mail` is a letter for somebody to print, where the organization does that, and comes once a month: see `asKept`. */
   method: 'Email' | 'Mail'
-  groups: readonly GroupChoice[]
+  groups: readonly Choice[]
+  /** What it is about, by its tags: whoever writes it. */
+  tags: readonly Choice[]
 }
 
 /** Once a week: seldom enough for somebody who wants quiet, and often enough to be in time for most things. */
-export const UNTOLD: Choices = { often: 'Weekly', method: 'Email', groups: [] }
+export const UNTOLD: Choices = { often: 'Weekly', method: 'Email', groups: [], tags: [] }
 
 /** Monday, 13:00 UTC: morning in all of the United States, and Monday everywhere in it. */
 const DIGEST_DAY = 1
@@ -37,16 +39,30 @@ export const nextDigest = (often: 'Weekly' | 'Monthly', after: Date): Date => {
   return day
 }
 
-/** What one of those who write is known by, however an app writes it. Empty for the organization itself. */
+/** What one of those who write is known by, or what they write about, however an app writes it. Empty for the organization itself. */
 export const groupKey = (name: string | null | undefined): string => (name ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 
-/** How often somebody would hear from one of those who write to them. */
-export const oftenFrom = ({ often, groups }: Choices, name: string | null | undefined): Often => groups.find((group) => groupKey(group.name) === groupKey(name))?.often ?? often
+/** The soonest first. */
+const SOONEST: readonly Often[] = ['AsItComes', 'Weekly', 'Monthly']
+
+/**
+ * How often somebody would have something, by who writes it and what it is
+ * about. What they turned off stays off, whatever else they said of it: the
+ * button in an email turns off a group, and that has to be so. Otherwise it is
+ * the soonest of what they said, as they asked to hear of that then.
+ */
+export const oftenOf = ({ often, groups, tags }: Choices, { fromName, tags: about }: Pick<Item, 'fromName' | 'tags'>): Often => {
+  const keys = new Set(about.map(groupKey))
+  const said = [...groups.filter(({ name }) => groupKey(name) === groupKey(fromName)), ...tags.filter(({ name }) => keys.has(groupKey(name)))].map((choice) => choice.often)
+  if (said.includes('Never')) return 'Never'
+  return SOONEST.find((each) => said.includes(each)) ?? often
+}
 
 /** What there is to go by, of something for somebody. */
 export interface Item {
   category: Category
   fromName: string | null
+  tags: readonly string[]
   inShort: InShort | null
   readBy: Date | null
   expiresAt: Date | null
@@ -64,10 +80,10 @@ export type Plan =
   | { go: 'nowhere' }
 
 /** What becomes of something for somebody. `paper` is whether the organization has anybody print digests at all: where it does not, theirs is an email. */
-export const planFor = ({ category, fromName, inShort, readBy, expiresAt, censored }: Item, choices: Choices, { now, paper }: { now: Date; paper: boolean }): Plan => {
+export const planFor = ({ category, fromName, tags, inShort, readBy, expiresAt, censored }: Item, choices: Choices, { now, paper }: { now: Date; paper: boolean }): Plan => {
   if (category === 'AtOnce' || category === 'Digest') return { go: 'now' }
   const byMail = paper && choices.method === 'Mail'
-  const from = oftenFrom(choices, fromName)
+  const from = oftenOf(choices, { fromName, tags })
 
   if (category === 'CanWait') {
     if (from === 'Never' || !inShort) return { go: 'nowhere' }
@@ -88,8 +104,7 @@ export const planFor = ({ category, fromName, inShort, readBy, expiresAt, censor
 const onPaper = (often: Often): Often => (often === 'Never' ? 'Never' : 'Monthly')
 
 /** What somebody chose, as it is kept. On paper everything comes once a month: each is a letter for somebody to print and mail. */
-export const asKept = ({ often, method, groups }: Choices): Choices => ({
-  often: method === 'Mail' ? onPaper(often) : often,
-  method,
-  groups: groups.map((group) => ({ name: group.name, often: method === 'Mail' ? onPaper(group.often) : group.often })),
-})
+export const asKept = ({ often, method, groups, tags }: Choices): Choices => {
+  const kept = (choice: Choice): Choice => ({ name: choice.name, often: method === 'Mail' ? onPaper(choice.often) : choice.often })
+  return { often: method === 'Mail' ? onPaper(often) : often, method, groups: groups.map(kept), tags: tags.map(kept) }
+}

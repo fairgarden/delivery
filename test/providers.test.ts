@@ -227,6 +227,21 @@ describe('Amazon SES', () => {
     expect(await service.delivery(TENANT, metadata.name)).toMatchObject({ phase: 'Failed', reason: 'Bounced' })
   })
 
+  it('says that one came back after it had arrived, which is somebody’s to look at', async () => {
+    const { metadata } = await send()
+    const said = async (eventType: string) => {
+      expect(await sns({ eventType, mail: { messageId: '0100-abc' } })).toBe(204)
+      const { delivery, attempts, events } = (await service.findDelivery(TENANT, metadata.name))!
+      return { phase: delivery.phase, reason: delivery.reason, receivedOn: attempts[0].receivedOn, acts: events.map(({ act }) => act) }
+    }
+    const arrived = { phase: 'Delivered', reason: null, receivedOn: expect.any(String), acts: ['received', 'sent', 'delivered'] }
+    expect([await said('Delivery'), await said('Delivery')]).toEqual([arrived, arrived])
+    const back = { phase: 'Failed', reason: 'Bounced', receivedOn: null, acts: [...arrived.acts, 'failed'] }
+    // Said again, or in another order: what came back did not arrive.
+    expect([await said('Bounce'), await said('Bounce'), await said('Delivery')]).toEqual([back, back, back])
+    expect((await service.toDo(TENANT)).failed.map(({ id }) => id)).toContain(metadata.name)
+  })
+
   it('puts what comes in in the bucket, and says so', async () => {
     objects.set('one', mail({ to: 'members@11th.garden' }))
     expect(await sns(arrived('one', 'somebody-elses'))).toBe(204)
@@ -372,6 +387,60 @@ describe('the mailbox', () => {
     // With nothing to send email with, which is when there would be one.
     expect(service.carrierAt(here())).toBeUndefined()
     expect(service.providerAt(here()!)).toBeUndefined()
+  })
+
+  describe('of a preview', () => {
+    const PREVIEW = { ...NOWHERE, VERCEL_ENV: 'preview', VERCEL_URL: 'delivery-abc.vercel.app', VERCEL_BRANCH_URL: 'delivery-git-abc.vercel.app', RESEND_API_KEY: 're_key' }
+    const answers = (answer: () => Response | Promise<Response>) => {
+      const asked = vi.fn(async (_: URL | string, __?: RequestInit) => answer())
+      vi.stubGlobal('fetch', asked)
+      return asked
+    }
+    const on = async (told: Record<string, string | undefined> = {}) => {
+      vi.stubEnv('NODE_ENV', 'production')
+      await through({ ...PREVIEW, ...told })
+    }
+    afterEach(() => {
+      for (const name of [...Object.keys(PREVIEW), 'FG_DELIVERY_PREVIEW_EMAIL']) delete process.env[name]
+    })
+
+    it('has whatever it sends, though there is something to send it through, unless somebody says otherwise', async () => {
+      for (const told of [{}, { FG_DELIVERY_SMTP_URL: 'smtp://127.0.0.1:1' }, { FG_DELIVERY_SES_REGION: 'us-east-1' }]) {
+        await on(told)
+        expect(service.carrierAt(undefined)).toBe('mock')
+      }
+      await on({ FG_DELIVERY_PREVIEW_EMAIL: 'true' })
+      expect(service.carrierAt(undefined)).toBe('resend')
+      await on({ VERCEL_ENV: 'production' })
+      expect(service.carrierAt(undefined)).toBe('resend')
+    })
+
+    it.each([
+      ['turns a stranger away', () => new Response('', { status: 401 }), true],
+      ['sends a stranger to sign in to Vercel', () => new Response(null, { status: 302, headers: { location: 'https://vercel.com/sso-api?url=x' } }), true],
+      ['shows a stranger the page', () => new Response('Hello'), false],
+      ['sends a stranger to sign in to the site itself', () => new Response(null, { status: 307, headers: { location: 'https://vercel.com.example.org/auth' } }), false],
+      ['does not answer', () => Promise.reject(new Error('It is away')), false],
+    ])('is shown only where that is closed: it %s', async (_, answer, isShown) => {
+      await on()
+      const asked = answers(answer)
+      expect([await service.mayShowMailbox(), await service.mayShowMailbox()]).toEqual([isShown, isShown])
+      // Asked once in a while, as nobody in particular.
+      expect(asked).toHaveBeenCalledTimes(1)
+      const [url, init] = asked.mock.calls[0]
+      expect(new URL(url).hostname).toMatch(/^delivery-(git-)?abc\.vercel\.app$/)
+      expect(init).toMatchObject({ redirect: 'manual' })
+      expect(init?.headers).toBeUndefined()
+    })
+
+    it('is shown to anybody where somebody says so, and wherever it is no preview', async () => {
+      const asked = answers(() => new Response('Hello'))
+      await on({ FG_DELIVERY_MOCK_EMAIL: 'true' })
+      expect(await service.mayShowMailbox()).toBe(true)
+      await through({ ...NOWHERE, VERCEL_ENV: undefined })
+      expect(await service.mayShowMailbox()).toBe(true)
+      expect(asked).not.toHaveBeenCalled()
+    })
   })
 
   it('and a tenant in the path are at no address but this deployment’s own', async () => {

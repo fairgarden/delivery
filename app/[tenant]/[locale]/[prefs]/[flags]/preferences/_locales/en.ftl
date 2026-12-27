@@ -26,6 +26,10 @@ by-group-note = Each of these has sent you news. None of them is told what you c
 # Variables:
 #   $name (String) - What the organization is called.
 from-itself = { $name } itself
+by-topic = Choose for each topic
+by-topic-note = What your news has been about so far. A new topic is added here once something about it comes.
+# Under the topics, whoever fills it in: some news has two, and a group as well.
+more-than-one = If more than one of your answers fits some news, the soonest counts, unless one is “Not at all.”
 like-the-rest = Like the rest
 not-at-all = Not at all
 
@@ -44,7 +48,8 @@ sheet-print = Print
 sheet-print-note = Print this page, one for each person.
 sheet-name = Your name
 sheet-groups = Would you like to hear more often, or less, from any of these?
-sheet-groups-blank = Is there a group you would like to hear from more often, or less? Write which, and how often.
+sheet-topics = Would you like to hear more often, or less, about any of these?
+sheet-groups-blank = Is there a group you would like to hear from more often, or less? Or a topic you would like to hear about? Write which, and how often.
 sheet-private = No group is told what you choose. You can change it at any time: ask, or go to the page below.
 # How it is now, beside a question on somebody's own sheet.
 # Variables:
@@ -79,5 +84,11 @@ stop-group = Get no more news from { $name }?
 stop-group-note = They are not told. What you have to know as a member still comes, whoever writes it.
 stop = Get No More
 change-instead = Change How Often
+# Under that, for news that says what it is about.
+stop-topics = Or no more about one topic?
+stop-topics-note = You still get their other news, and none about that topic, whoever writes it.
+# Variables:
+#   $topic (String) - What it is about: Seed swaps.
+stop-topic = No More About { $topic }
 stopped = You get no more of it
 stopped-note = Something may be on its way already. You can change this at any time.

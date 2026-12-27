@@ -2,9 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, count, desc, eq, exists, gt, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { API_VERSION, PageUrl, Subject, UnsubscribeUrl, type MailingSpec } from './api.ts'
 import { has, SHORTEST_SECRET } from './censor.ts'
+import { isPreview } from './config.ts'
 import { db, type Executor } from './db.ts'
 import { addressesIn, MOST_DIGEST_HTML, readDigestHtml } from './digest-html.ts'
-import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, sealUp, type Listed, type Mailing } from './deliveries.ts'
+import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, ofThisOne, sealUp, type Listed, type Mailing } from './deliveries.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress, holesIn, withoutSecrets } from './fill.ts'
 import { attempts, deliveries, events, mailings, type Act, type Method } from './schema.ts'
@@ -79,7 +80,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
     const [before] = await database
       .select({ id: mailings.id, digest: mailings.digest })
       .from(mailings)
-      .where(and(eq(mailings.tenant, tenant), eq(mailings.service, service.name), eq(mailings.idempotencyKey, idempotencyKey)))
+      .where(and(eq(mailings.tenant, tenant), eq(mailings.service, service.name), eq(mailings.idempotencyKey, idempotencyKey), eq(mailings.preview, isPreview())))
     if (before && !marks.includes(before.digest)) throw new NotTheSame()
     return before && { id: before.id, isNew: false }
   }
@@ -116,6 +117,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
         method: 'Email' as const,
         phase: 'Waiting' as const,
         expiresAt: expiresAt ? new Date(expiresAt) : null,
+        preview: isPreview(),
       }
     })
   )
@@ -141,6 +143,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
         readBy: readBy ? new Date(readBy) : null,
         files: files.map(({ name, contentType }, place) => ({ name, type: contentType, size: contents[place].length })),
         secretValues,
+        preview: isPreview(),
       })
       .onConflictDoNothing()
       .returning({ id: mailings.id })
@@ -250,7 +253,7 @@ const didNotReach = and(eq(deliveries.phase, 'Failed'), isNull(deliveries.digest
 /** Those that did not reach everybody, for whoever is to say what becomes of that. */
 export const mailingsToDo = async (tenant: string): Promise<ListedMailing[]> => {
   const database = await db()
-  const failed = database.selectDistinct({ id: deliveries.mailingId }).from(deliveries).where(and(eq(deliveries.tenant, tenant), didNotReach, sql`${deliveries.mailingId} is not null`))
+  const failed = database.selectDistinct({ id: deliveries.mailingId }).from(deliveries).where(and(eq(deliveries.tenant, tenant), ofThisOne(), didNotReach, sql`${deliveries.mailingId} is not null`))
   return listing(tenant, await database.select(LISTING).from(mailings).where(and(eq(mailings.tenant, tenant), inArray(mailings.id, failed))).orderBy(asc(mailings.createdAt)).limit(50))
 }
 

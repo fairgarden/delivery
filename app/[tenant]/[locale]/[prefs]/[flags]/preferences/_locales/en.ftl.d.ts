@@ -117,6 +117,26 @@ export interface Messages {
   }>
   /**
    * ```ftl
+   * by-topic = Choose for each topic
+   * ```
+   */
+  ByTopic: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * by-topic-note = What your news has been about so far. A new topic is added here once something about it comes.
+   * ```
+   */
+  ByTopicNote: Message<Record<never, never>>
+  /**
+   * Under the topics, whoever fills it in: some news has two, and a group as well.
+   *
+   * ```ftl
+   * more-than-one = If more than one of your answers fits some news, the soonest counts, unless one is “Not at all.”
+   * ```
+   */
+  MoreThanOne: Message<Record<never, never>>
+  /**
+   * ```ftl
    * like-the-rest = Like the rest
    * ```
    */
@@ -189,7 +209,13 @@ export interface Messages {
   SheetGroups: Message<Record<never, never>>
   /**
    * ```ftl
-   * sheet-groups-blank = Is there a group you would like to hear from more often, or less? Write which, and how often.
+   * sheet-topics = Would you like to hear more often, or less, about any of these?
+   * ```
+   */
+  SheetTopics: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * sheet-groups-blank = Is there a group you would like to hear from more often, or less? Or a topic you would like to hear about? Write which, and how often.
    * ```
    */
   SheetGroupsBlank: Message<Record<never, never>>
@@ -328,6 +354,34 @@ export interface Messages {
    * ```
    */
   ChangeInstead: Message<Record<never, never>>
+  /**
+   * Under that, for news that says what it is about.
+   *
+   * ```ftl
+   * stop-topics = Or no more about one topic?
+   * ```
+   */
+  StopTopics: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stop-topics-note = You still get their other news, and none about that topic, whoever writes it.
+   * ```
+   */
+  StopTopicsNote: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $topic (String) - What it is about: Seed swaps.
+   *
+   * ```ftl
+   * stop-topic = No More About { $topic }
+   * ```
+   */
+  StopTopic: Message<{
+    /**
+     * What it is about: Seed swaps.
+     */
+    topic: string
+  }>
   /**
    * ```ftl
    * stopped = You get no more of it

@@ -1,17 +1,19 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, eq, inArray, isNull, lte, min, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notInArray, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+import { isPreview } from './config.ts'
 import { db } from './db.ts'
 import type { Words } from './censor.ts'
-import { record, type Delivery } from './deliveries.ts'
+import { moveTo, ofDelivery, ofThisOne, record, type Delivery } from './deliveries.ts'
 import { writeDigest, type Digest, type Entry } from './digest-email.tsx'
 import { DEFAULT_LANGUAGE } from './languages.ts'
 import { logError } from './log.ts'
-import { oftenFrom, type Choices } from './often.ts'
+import { oftenOf, type Choices } from './often.ts'
 import { choicesIn, goBy, heldFor, holdStillNow } from './preferences.ts'
 import { attempts, deliveries, OWN_NAME } from './schema.ts'
 import { digestOf } from './services.ts'
 import { linesOf, paperDigestsOf, returnToOf } from './settings.ts'
-import { siteToDo, type Site } from './site.ts'
+import { onlySite, siteToDo, type Site } from './site.ts'
 
 /**
  * Digests: what could wait, all together, as often as each person likes to
@@ -50,8 +52,8 @@ const entryOf = ({ category, inShort, subject, text, fromName, createdAt, readBy
 })
 
 /** How often it comes, where that is one thing: from one group weekly and another monthly, a day may have both. */
-const oftenOf = (choices: Choices, items: readonly Delivery[]): Digest['often'] => {
-  const all = new Set(items.map(({ fromName }) => oftenFrom(choices, fromName)))
+const oneOftenOf = (choices: Choices, items: readonly Delivery[]): Digest['often'] => {
+  const all = new Set(items.map((item) => oftenOf(choices, item)))
   const [one] = all
   return all.size === 1 && (one === 'Weekly' || one === 'Monthly') ? one : undefined
 }
@@ -62,7 +64,7 @@ const gatherFor = async ({ site, name, address, paper }: Known, account: string,
     const { tenant } = site
     if (!(await holdStillNow(tx, tenant, account))) return false
     const now = new Date()
-    const due = (await heldFor(tx, tenant, account)).filter(({ delivery }) => delivery.heldUntil && delivery.heldUntil <= now)
+    const due = (await heldFor(tx, tenant, account)).filter(({ delivery }) => delivery.heldUntil && delivery.heldUntil <= now && delivery.preview === isPreview())
     if (due.length === 0) return false
     // It is late, and some of it is over by now: news is left out, and what every member is to have says that it never went.
     const over = due.filter(({ delivery }) => delivery.expiresAt && delivery.expiresAt <= now)
@@ -77,7 +79,7 @@ const gatherFor = async ({ site, name, address, paper }: Known, account: string,
       name,
       address,
       entries: items.map((item) => entryOf(item, name)),
-      often: oftenOf(choices, items),
+      often: oneOftenOf(choices, items),
       on: new Date(now.toISOString().slice(0, 10)),
       locale: DEFAULT_LANGUAGE,
       paper: method === 'Mail',
@@ -100,6 +102,7 @@ const gatherFor = async ({ site, name, address, paper }: Known, account: string,
       category: 'Digest',
       method,
       phase: 'Waiting',
+      preview: isPreview(),
     })
     await tx.insert(attempts).values({ tenant, id: attemptId, deliveryId: id, method, phase: 'Waiting', bulk: true, nextTryAt: sql`now()` })
     await tx
@@ -145,7 +148,7 @@ export const gatherDue = async (site: Site | undefined, nameOf: (site: Site) => 
     const due = await database
       .select({ tenant: deliveries.tenant, account: deliveries.account })
       .from(deliveries)
-      .where(and(eq(deliveries.phase, 'Held'), isNull(deliveries.digestId), lte(deliveries.heldUntil, sql`now()`), ...(strangers.size > 0 ? [notInArray(deliveries.tenant, [...strangers])] : [])))
+      .where(and(eq(deliveries.phase, 'Held'), isNull(deliveries.digestId), lte(deliveries.heldUntil, sql`now()`), ofThisOne(), ...(strangers.size > 0 ? [notInArray(deliveries.tenant, [...strangers])] : [])))
       .groupBy(deliveries.tenant, deliveries.account)
       .orderBy(min(deliveries.heldUntil))
       .limit(100)
@@ -169,6 +172,60 @@ export const gatherDue = async (site: Site | undefined, nameOf: (site: Site) => 
     // Nobody left, or only those somebody else is at.
     if (some === 0 && strangers.size === known) break
     known = strangers.size
+  }
+  return done
+}
+
+const HOUR_MS = 60 * 60_000
+const DAY_MS = 24 * HOUR_MS
+
+/**
+ * When something every member is to have waits no longer for the digest it is in:
+ * a day before it is to be read, or five where the digest is a letter, which is
+ * some days in the post. Not before that has had its time, though: an hour for
+ * an email to go out, and two days for somebody to print a letter and mail it.
+ */
+export const waitsUntil = (readBy: Date, { method, createdAt }: Pick<Delivery, 'method' | 'createdAt'>): Date => {
+  const [before, time] = method === 'Mail' ? [5 * DAY_MS, 2 * DAY_MS] : [DAY_MS, HOUR_MS]
+  return new Date(Math.max(readBy.getTime() - before, createdAt.getTime() + time))
+}
+
+/**
+ * Have what every member is to have go by itself, where the digest it is in has
+ * not gone and would be too late: that is held up, or nobody has mailed it. It
+ * goes by email, before anything else that is for many, and is in the digest all
+ * the same, which is written. Returns how many went.
+ */
+export const letGoOfLate = async (): Promise<number> => {
+  const database = await db()
+  const only = onlySite()
+  const digest = alias(deliveries, 'digest')
+  const isWritten = and(eq(digest.tenant, deliveries.tenant), eq(digest.id, deliveries.digestId), eq(digest.phase, 'Waiting'))
+  const some = await database
+    .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
+    .from(deliveries)
+    .innerJoin(digest, isWritten)
+    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
+    .orderBy(deliveries.readBy)
+    .limit(2_000)
+  let done = 0
+  for (const one of some.filter(({ readBy, digest: its }) => readBy && waitsUntil(readBy, its) <= new Date())) {
+    const went = await database.transaction(async (tx) => {
+      // The digest before what is in it, as everywhere. Going out this very moment, it is not late.
+      const [its] = await tx.select({ phase: deliveries.phase }).from(deliveries).where(ofDelivery(one.digest)).for('update')
+      const [going] = await tx.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, one.tenant), eq(attempts.deliveryId, one.digest.id), eq(attempts.phase, 'Sending'))).limit(1)
+      if (its?.phase !== 'Waiting' || going) return false
+      const [delivery] = await tx.select().from(deliveries).where(ofDelivery(one)).for('update')
+      if (delivery?.phase !== 'Held' || delivery.digestId !== one.digest.id) return false
+      const [attempt] = await tx.select().from(attempts).where(and(eq(attempts.tenant, one.tenant), eq(attempts.deliveryId, one.id))).orderBy(desc(attempts.createdAt)).limit(1).for('update')
+      await moveTo(tx, attempt, { phase: 'Cancelled' })
+      // Another attempt, as one that somebody has sent again: how they like to hear from the organization has had its say.
+      await tx.insert(attempts).values({ tenant: one.tenant, id: randomUUID(), deliveryId: one.id, method: 'Email', phase: 'Waiting', bulk: attempt.bulk, nextTryAt: one.digest.createdAt })
+      await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method: 'Email', digestId: null, heldUntil: null, updatedAt: sql`now()` }).where(ofDelivery(one))
+      await record(tx, one, 'by_itself', { method: 'Email' })
+      return true
+    })
+    if (went) done += 1
   }
   return done
 }

@@ -208,9 +208,9 @@ test('takes in what people write back, and passes on what an app has a use for',
   })
   await new Promise<void>((resolve) => tracker.listen(0, '127.0.0.1', resolve))
   const at = `http://127.0.0.1:${(tracker.address() as AddressInfo).port}`
-  await write({ from: 'Sam Lee <sam@example.com>', to: 'treasurer@garden.test', subject: `Can I rent the casita? ${RUN}`, html: `<link rel="stylesheet" href="${at}/style"><meta http-equiv="refresh" content="0;url=${at}/refresh"><p style="background: url(${at}/background)">In June?</p><script src="${at}/script"></script><img src="${at}/picture"><iframe src="${at}/frame"></iframe>`, attachments: [{ filename: 'Plan.pdf', content: 'a plan' }] })
+  await write({ from: 'Sam Lee <sam@example.com>', to: 'treasurer@garden.test', subject: `Can I use the casita? ${RUN}`, html: `<link rel="stylesheet" href="${at}/style"><meta http-equiv="refresh" content="0;url=${at}/refresh"><p style="background: url(${at}/background)">In June?</p><script src="${at}/script"></script><img src="${at}/picture"><iframe src="${at}/frame"></iframe>`, attachments: [{ filename: 'Plan.pdf', content: 'a plan' }] })
   const page = await signIn(browser, ANA, 'To do')
-  await page.getByRole('link', { name: `Can I rent the casita? ${RUN}` }).click()
+  await page.getByRole('link', { name: `Can I use the casita? ${RUN}` }).click()
   await expect(page.frameLocator('iframe[title="The message"]').getByText('In June?')).toBeVisible()
   await page.waitForTimeout(500)
   expect(reached).toEqual([])
@@ -222,7 +222,7 @@ test('takes in what people write back, and passes on what an app has a use for',
   expect(file.suggestedFilename()).toBe('Plan.pdf')
   await page.getByRole('button', { name: 'Give It to Members' }).click()
   await expect(page.getByText('It is on its way to that app')).toBeVisible()
-  await expect.poll(async () => (await given()).map(({ spec }) => spec.subject)).toContain(`Can I rent the casita? ${RUN}`)
+  await expect.poll(async () => (await given()).map(({ spec }) => spec.subject)).toContain(`Can I use the casita? ${RUN}`)
   // Who wrote it, and not where they are written to.
   const told = JSON.stringify(await given())
   expect(told).toContain('Sam Lee')
@@ -258,16 +258,16 @@ test('lets a member say how often, by the group too, and has what waited go by i
   const [max, title] = ['max-5@example.com', `Compost is here ${RUN}`]
   const news = newsFor(max, 'Garden Committee', title)
   const id = await send({ ...news, digest: { url: news.digest.url, html: '<p>There are <strong>three bins</strong>.</p><ul><li>One to fill</li><li>One to turn</li></ul>' } })
-  await send(newsFor(max, 'Party Committee', `A party ${RUN}`))
+  await send(newsFor(max, 'Events Committee', `A potluck ${RUN}`))
   const page = await signIn(browser, max, 'How you hear from us')
   await expect(page.getByText(/^What is waiting for you comes on Monday, /)).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Once a week' }).first()).toBeChecked()
   await page.getByRole('button', { name: 'Choose for each group' }).click()
-  await page.getByRole('radiogroup', { name: 'Party Committee' }).getByRole('radio', { name: 'Not at all' }).click()
+  await page.getByRole('radiogroup', { name: 'Events Committee' }).getByRole('radio', { name: 'Not at all' }).click()
   await page.getByRole('radiogroup', { name: 'How often would you like to hear from us?' }).getByRole('radio', { name: 'Each time there is news' }).click()
   await save(page)
   await expect(page.getByText('It is saved')).toBeVisible()
-  await expect(page.getByRole('radiogroup', { name: 'Party Committee' }).getByRole('radio', { name: 'Not at all' })).toBeChecked()
+  await expect(page.getByRole('radiogroup', { name: 'Events Committee' }).getByRole('radio', { name: 'Not at all' })).toBeChecked()
 
   const ana = await signIn(browser, ANA, 'To do')
   await expect(async () => {
@@ -277,13 +277,44 @@ test('lets a member say how often, by the group too, and has what waited go by i
   await ana.getByRole('link', { name: 'Open the Digest' }).click()
   await expect(ana.getByRole('heading', { name: 'What is in it' })).toBeVisible()
   await expect(ana.getByRole('link', { name: title })).toBeVisible()
-  await expect(ana.getByRole('link', { name: `A party ${RUN}` })).toHaveCount(0)
+  await expect(ana.getByRole('link', { name: `A potluck ${RUN}` })).toHaveCount(0)
   await expect(ana.frameLocator('iframe[title="The letter"]').getByRole('link', { name: title })).toBeVisible()
   // As its app wrote it for a digest, and not the whole of it.
   await expect(ana.frameLocator('iframe[title="The letter"]').getByRole('listitem').filter({ hasText: 'One to turn' }).last()).toBeVisible()
   await expect(ana.frameLocator('iframe[title="The letter"]').getByText('Bring gloves')).toHaveCount(0)
   await ana.goto('/digests')
   await expect(ana.getByRole('link', { name: 'Max Ortiz' }).first()).toBeVisible()
+})
+
+test('lets a member say how often by the topic, once there was news of it, and stop one from the email', async ({ browser }) => {
+  const [max, title] = ['max-7@example.com', `Tomato seedlings are here ${RUN}`]
+  const page = await signIn(browser, max, 'How you hear from us')
+  await expect(page.getByRole('button', { name: 'Choose for each topic' })).toHaveCount(0)
+  await send({ ...newsFor(max, 'Garden Committee'), tags: ['Seed swaps', 'Volunteering'] })
+  await page.reload()
+  await page.getByRole('button', { name: 'Choose for each topic' }).click()
+  await page.getByRole('radiogroup', { name: 'Seed swaps' }).getByRole('radio', { name: 'Each time there is news' }).click()
+  await save(page)
+  await expect(page.getByText('It is saved')).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Seed swaps' }).getByRole('radio', { name: 'Each time there is news' })).toBeChecked()
+  await expect(page.getByRole('radiogroup', { name: 'Volunteering' }).getByRole('radio', { name: 'Like the rest' })).toBeChecked()
+
+  await send({ ...newsFor(max, 'Garden Committee', title), tags: ['Seed swaps'] })
+  let link = ''
+  await expect(async () => {
+    await page.goto('/dev/mailbox')
+    // The page has the email in a frame, written out as an attribute.
+    link = /\/preferences\/stop\/[0-9a-f-]+/.exec((await page.content()).split(title).slice(1).join(title))?.[0] ?? ''
+    expect(link).not.toBe('')
+  }).toPass({ timeout: 8_000 })
+  // Nobody signs in for that.
+  const stranger = await (await browser.newContext()).newPage()
+  await stranger.goto(link)
+  await stranger.getByRole('button', { name: 'No More About Seed swaps' }).click()
+  await expect(stranger.getByRole('heading', { name: 'You get no more of it' })).toBeVisible()
+  await page.goto('/preferences')
+  await expect(page.getByRole('radiogroup', { name: 'Seed swaps' }).getByRole('radio', { name: 'Not at all' })).toBeChecked()
+  await expect(page.getByRole('radiogroup', { name: 'Garden Committee' })).toHaveCount(0)
 })
 
 test('lets a member say so without JavaScript', async ({ browser }) => {

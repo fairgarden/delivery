@@ -88,9 +88,9 @@ export interface InShort {
   url: string
 }
 
-/** How often somebody likes to hear from one of those who write to them, where that is not as often as from the rest. */
-export interface GroupChoice {
-  /** As it signs what it sends: "Garden Committee". Empty for the organization itself. */
+/** How often somebody likes to hear from one of those who write to them, or about one thing, where that is not as often as the rest. */
+export interface Choice {
+  /** As a group signs what it sends: "Garden Committee". Empty for the organization itself. Or as an app tags it: "Seed swaps". */
   name: string
   often: Often
 }
@@ -161,11 +161,13 @@ export const mailings = pgTable(
     tags: text('tags').array().notNull().default([]),
     /** Which of those let somebody in, and are blacked out in what is kept. */
     secretValues: jsonb('secret_values').$type<string[]>().notNull().default([]),
+    /** As a delivery's, each of which has the same. */
+    preview: boolean('preview').notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [
     primaryKey({ columns: [table.tenant, table.id] }),
-    uniqueIndex('delivery_mailings_key').on(table.tenant, table.service, table.idempotencyKey),
+    uniqueIndex('delivery_mailings_key').on(table.tenant, table.service, table.idempotencyKey, table.preview),
     index('delivery_mailings_latest').on(table.tenant, table.createdAt.desc(), table.id),
     index('delivery_mailings_created_at').on(table.createdAt),
     check('delivery_mailings_category', oneOf(table.category, CATEGORIES)),
@@ -227,12 +229,14 @@ export const deliveries = pgTable(
     reason: text('reason').$type<Reason>(),
     /** After this it is of no use to anybody, and is not sent. */
     expiresAt: at('expires_at'),
+    /** Whether a preview was given it. Then only a preview sends it, and never what anybody else was given, though they may all have this one database. */
+    preview: boolean('preview').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.tenant, table.id] }),
-    uniqueIndex('delivery_deliveries_key').on(table.tenant, table.service, table.idempotencyKey),
+    uniqueIndex('delivery_deliveries_key').on(table.tenant, table.service, table.idempotencyKey, table.preview),
     index('delivery_deliveries_latest').on(table.tenant, table.createdAt.desc(), table.id),
     index('delivery_deliveries_phase').on(table.tenant, table.phase, table.createdAt),
     index('delivery_deliveries_updated_at').on(table.updatedAt),
@@ -252,6 +256,7 @@ export const deliveries = pgTable(
     check('delivery_deliveries_category', oneOf(table.category, CATEGORIES)),
     index('delivery_deliveries_account').on(table.tenant, table.account, table.createdAt.desc()),
     index('delivery_deliveries_held').on(table.heldUntil).where(sql`${table.heldUntil} is not null`),
+    index('delivery_deliveries_late').on(table.readBy).where(sql`${table.category} = 'Required' and ${table.phase} = 'Held' and ${table.digestId} is not null`),
     index('delivery_deliveries_digest').on(table.tenant, table.digestId).where(sql`${table.digestId} is not null`),
     index('delivery_deliveries_campaign').on(table.tenant, table.campaign).where(sql`${table.campaign} is not null`),
     index('delivery_deliveries_tags').using('gin', table.tags),
@@ -336,8 +341,8 @@ export const gates = pgTable(
   (table) => [check('delivery_gates_held_for', sql`${table.heldFor} is null or ${oneOf(table.heldFor, HOLDS)}`)]
 )
 
-/** What was done with a delivery. `read` is somebody opening what it says, `printed` the whole of it, secrets and all. `held` is leaving it to how they like to hear from the organization, and `gathered` putting it in a digest. */
-export const ACTS = ['received', 'sent', 'delivered', 'failed', 'returned', 'cancelled', 'read', 'printed', 'envelope', 'another_way', 'tried_again', 'held', 'gathered', 'on_paper'] as const
+/** What was done with a delivery. `read` is somebody opening what it says, `printed` the whole of it, secrets and all. `held` is leaving it to how they like to hear from the organization, `gathered` putting it in a digest, and `by_itself` having it go without waiting for that any longer. */
+export const ACTS = ['received', 'sent', 'delivered', 'failed', 'returned', 'cancelled', 'read', 'printed', 'envelope', 'another_way', 'tried_again', 'held', 'gathered', 'on_paper', 'by_itself'] as const
 export type Act = (typeof ACTS)[number]
 
 /** Everything done with each delivery, by whom: these are other people's letters. Null is the service itself. */
@@ -464,7 +469,9 @@ export const preferences = pgTable(
     /** What brings their digest: an email, or a letter. */
     method: text('method').$type<Method>().notNull().default('Email'),
     /** Each of those they would hear from more often than that, or less. */
-    groups: jsonb('groups').$type<GroupChoice[]>().notNull().default([]),
+    groups: jsonb('groups').$type<Choice[]>().notNull().default([]),
+    /** The same of what news is about, by its tags. */
+    tags: jsonb('tags').$type<Choice[]>().notNull().default([]),
     /** Who wrote it down, and when: themselves, or whoever asked them. Null until anybody has. */
     changedBy: text('changed_by'),
     changedAt: at('changed_at'),

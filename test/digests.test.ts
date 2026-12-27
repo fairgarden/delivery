@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { declaredMigrations, rollback } from '@fairgarden/distribution/migrations'
+import { declaredMigrations, migrate, rollback } from '@fairgarden/distribution/migrations'
 import type { Choices } from '@fairgarden/delivery/lib/often'
 import { forgetWhatWasLeft, whatWasLeft } from './helpers/after'
 import { ROOT, useDatabase } from './helpers/database'
@@ -34,7 +34,7 @@ const send = async (spec: object) => {
   return (await response.json()) as { metadata: { name: string }; spec: object; status: Record<string, unknown> }
 }
 const asked = async (name: string) => (await service.describeRequest(await world.signed('GET', `deliveries/${name}`), segment, name)).json()
-const choose = (what: Partial<Choices>, account = 'rosa') => service.saveChoices(TENANT, account, account, { often: 'Weekly', method: 'Email', groups: [], ...what })
+const choose = (what: Partial<Choices>, account = 'rosa') => service.saveChoices(TENANT, account, account, { often: 'Weekly', method: 'Email', groups: [], tags: [], ...what })
 /** The day comes that something is held for. */
 const itIsDue = () => database.pool.query("update delivery_deliveries set held_until = now() - interval '1 minute' where phase = 'Held' and digest_id is null")
 const theDayComes = async () => {
@@ -170,7 +170,7 @@ describe('what can wait', () => {
   it('goes now, and by itself, to whoever would rather have each as it comes', async () => {
     await choose({ groups: [{ name: 'garden committee', often: 'AsItComes' }] })
     await send(news)
-    await send({ ...news, from: { name: 'Party Committee' }, subject: 'A party' })
+    await send({ ...news, from: { name: 'Events Committee' }, subject: 'A potluck' })
     expect((await mailbox()).map(({ subject }) => subject)).toEqual(['Spring planting starts in March'])
   })
 
@@ -256,6 +256,82 @@ describe('what every member is to have', () => {
     expect(await digests()).toEqual([])
   })
 
+  describe('in a digest that does not go', () => {
+    /** The digest was written so long ago, and nothing has sent it. */
+    const isHeldUp = async (ago: string) => {
+      await itIsDue()
+      expect(await service.gather(TENANT)).toBeGreaterThan(0)
+      await database.pool.query("update delivery_deliveries set created_at = now() - $1::interval where category = 'Digest'", [ago])
+    }
+    const toBeReadIn = (days: number, name: string) => database.pool.query('update delivery_deliveries set read_by = $1 where id = $2', [inDays(days), name])
+    const written = async () => {
+      await send(news)
+      return (await send({ ...required, readBy: inDays(20) })).metadata.name
+    }
+
+    it('goes by itself a day before it is to be read, before that digest and once', async () => {
+      const name = await written()
+      await isHeldUp('3 hours')
+      await toBeReadIn(1.1, name)
+      expect(await service.letGoOfLate()).toBe(0)
+      await toBeReadIn(0.9, name)
+      expect(await service.letGoOfLate()).toBe(1)
+      expect(await service.letGoOfLate()).toBe(0)
+      expect((await service.findDelivery(TENANT, name))!.delivery).toMatchObject({ phase: 'Waiting', method: 'Email', digestId: null })
+      expect((await database.pool.query("select delivery_id as id from delivery_attempts where phase = 'Waiting' order by bulk, next_try_at limit 1")).rows).toEqual([{ id: name }])
+      await service.work(TENANT)
+      // It is in the digest all the same, which was written. Some go at once, and either may be there first.
+      const subjects = (await mailbox()).map(({ subject }) => subject)
+      expect(subjects.sort()).toEqual([expect.stringMatching(/^News from/), 'The annual meeting'])
+      expect((await asked(name)).status).toMatchObject({ phase: 'Sent' })
+      const { events, attempts } = (await service.findDelivery(TENANT, name))!
+      expect(events.map(({ act }) => act)).toEqual(['received', 'held', 'by_itself', 'sent'])
+      expect(attempts.map(({ phase }) => phase)).toEqual(['Sent', 'Cancelled'])
+    })
+
+    it('waits for one that has only just been written', async () => {
+      const name = await written()
+      await isHeldUp('10 minutes')
+      await toBeReadIn(0.5, name)
+      expect(await service.letGoOfLate()).toBe(0)
+    })
+
+    it('waits for one that is on its way out', async () => {
+      const name = await written()
+      await isHeldUp('3 hours')
+      await toBeReadIn(0.5, name)
+      await database.pool.query("update delivery_attempts set phase = 'Sending', next_try_at = now() + interval '1 minute' where delivery_id = (select id from delivery_deliveries where category = 'Digest')")
+      expect(await service.letGoOfLate()).toBe(0)
+    })
+
+    it('goes by email five days before, where the digest is a letter that nobody has mailed', async () => {
+      await service.savePaperDigests(TENANT, 'ana', true)
+      await choose({ method: 'Mail' })
+      await send(news)
+      const name = (await send({ ...required, readBy: inDays(60) })).metadata.name
+      await isHeldUp('1 day')
+      await toBeReadIn(4, name)
+      expect(await service.letGoOfLate()).toBe(0)
+      await isHeldUpFor('3 days')
+      expect(await service.letGoOfLate()).toBe(1)
+      await service.work(TENANT)
+      expect((await mailbox()).map(({ subject }) => subject)).toEqual(['The annual meeting'])
+      // The letter is there to mail still, with the news.
+      expect((await service.toDo(TENANT)).toMail).toHaveLength(1)
+    })
+    const isHeldUpFor = (ago: string) => database.pool.query("update delivery_deliveries set created_at = now() - $1::interval where category = 'Digest'", [ago])
+
+    it('goes when a schedule calls, and news does not', async () => {
+      const name = await written()
+      await isHeldUp('3 hours')
+      await toBeReadIn(0.5, name)
+      await database.pool.query("update delivery_attempts set next_try_at = now() + interval '1 day' where delivery_id = (select id from delivery_deliveries where category = 'Digest')")
+      service.seeToTheRest(service.siteOf(TENANT))
+      await whatWasLeft()
+      expect((await mailbox()).map(({ subject }) => subject)).toEqual(['The annual meeting'])
+    })
+  })
+
   it('cannot be asked to have a way to stop it', async () => {
     expect((await post({ ...required, unsubscribe: 'https://members.garden.test/stop' })).status).toBe(422)
   })
@@ -319,8 +395,8 @@ describe('changing how often', () => {
   })
 
   it('moves what is held to the new day, and takes out whom they turned off', async () => {
-    const [kept, dropped] = [await send(news), await send({ ...news, from: { name: 'Party Committee' } })]
-    await choose({ often: 'Monthly', groups: [{ name: 'Party Committee', often: 'Never' }] })
+    const [kept, dropped] = [await send(news), await send({ ...news, from: { name: 'Events Committee' } })]
+    await choose({ often: 'Monthly', groups: [{ name: 'Events Committee', often: 'Never' }] })
     const [one, other] = await Promise.all([kept, dropped].map(async ({ metadata }) => (await service.findDelivery(TENANT, metadata.name))!))
     expect(one.delivery.heldUntil!.getUTCDate()).toBeLessThanOrEqual(7)
     expect(other.delivery).toMatchObject({ phase: 'Cancelled', reason: 'Unwanted', heldUntil: null })
@@ -329,13 +405,29 @@ describe('changing how often', () => {
     expect([one, other].map(({ delivery }) => service.isUpToThem(delivery))).toEqual([true, true])
   })
 
-  it('asks about those who wrote to them, and nobody else', async () => {
-    await send(news)
+  it('of one topic brings that by itself, or none of it, whoever writes it', async () => {
+    await choose({ tags: [{ name: 'Seed swaps', often: 'AsItComes' }, { name: 'Dues', often: 'Never' }] })
+    await send({ ...news, tags: ['Seed Swaps'], subject: 'Tomato seedlings are here' })
+    await send({ ...news, tags: ['Compost'], subject: 'New compost bins' })
+    await send({ ...news, tags: ['Dues'], from: { name: 'Treasurer' }, subject: 'Where dues go' })
+    await whatWasLeft()
+    expect((await mailbox()).map(({ subject }) => subject)).toEqual(['Tomato seedlings are here'])
+    await theDayComes()
+    const [, { html }] = await mailbox()
+    expect(html).toContain('New compost bins')
+    expect(html).not.toContain('Where dues go')
+  })
+
+  it('asks about those who wrote to them, and what about, and nobody and nothing else', async () => {
+    await send({ ...news, tags: ['Seed swaps', 'Volunteering'] })
+    await send({ ...news, tags: ['seed swaps'] })
     await send({ ...news, from: {} })
-    await send(required)
-    await send({ ...news, recipient: { account: 'sam' }, from: { name: 'Party Committee' } })
-    const choices = { often: 'Weekly' as const, method: 'Email' as const, groups: [{ name: 'Library Committee', often: 'Never' as const }] }
-    expect(await service.writersTo(TENANT, 'rosa', choices)).toEqual(['', 'Garden Committee', 'Library Committee'])
+    await send({ ...required, tags: ['Meetings'] })
+    await send({ ...news, recipient: { account: 'sam' }, from: { name: 'Events Committee' }, tags: ['Potlucks'] })
+    const choices = { often: 'Weekly' as const, method: 'Email' as const, groups: [{ name: 'Library Committee', often: 'Never' as const }], tags: [{ name: 'Tools', often: 'Never' as const }] }
+    expect(await service.heardBy(TENANT, 'rosa', choices)).toEqual({ writers: ['', 'Garden Committee', 'Library Committee'], topics: ['seed swaps', 'Tools', 'Volunteering'] })
+    // Before there was any news there is nothing to choose.
+    expect(await service.heardBy(TENANT, 'may', { ...choices, groups: [], tags: [] })).toEqual({ writers: [], topics: [] })
   })
 })
 
@@ -344,7 +436,7 @@ describe('wanting no more, from the email itself', () => {
   const latest = async () => (await database.pool.query("select a.id from delivery_attempts a join delivery_deliveries d on d.tenant = a.tenant and d.id = a.delivery_id where a.phase = 'Sent' order by a.updated_at desc limit 1")).rows[0].id as string
 
   it('stops all news from a digest, and nothing that every member is to have', async () => {
-    await choose({ groups: [{ name: 'Garden Committee', often: 'Weekly' }, { name: 'Party Committee', often: 'Never' }] })
+    await choose({ groups: [{ name: 'Garden Committee', often: 'Weekly' }, { name: 'Events Committee', often: 'Never' }] })
     await send(news)
     await theDayComes()
     const attempt = await latest()
@@ -355,7 +447,7 @@ describe('wanting no more, from the email itself', () => {
     expect((await press(url, new URLSearchParams())).status).toBe(400)
     expect((await service.choicesOf(TENANT, 'rosa')).often).toBe('Weekly')
     expect([(await press(url)).status, (await press(url)).status]).toEqual([200, 200])
-    expect(await service.choicesOf(TENANT, 'rosa')).toMatchObject({ often: 'Never', groups: [{ name: 'Party Committee', often: 'Never' }], changedBy: 'rosa' })
+    expect(await service.choicesOf(TENANT, 'rosa')).toMatchObject({ often: 'Never', groups: [{ name: 'Events Committee', often: 'Never' }], changedBy: 'rosa' })
     await send(news)
     await send(required)
     expect((await mailbox()).map(({ subject }) => subject)).toEqual([expect.stringMatching(/^News from/), 'The annual meeting'])
@@ -371,9 +463,28 @@ describe('wanting no more, from the email itself', () => {
     // It is in nothing that is kept, and is no app's to give.
     expect((await service.findDelivery(TENANT, metadata.name))!.delivery.html).not.toContain('/preferences')
     expect((await post({ ...news, unsubscribe: 'https://members.garden.test/stop' })).status).toBe(422)
-    expect(await service.stopsWhat(TENANT, attempt)).toEqual({ account: 'rosa', what: 'group', name: 'Garden Committee' })
+    expect(await service.stopsWhat(TENANT, attempt)).toEqual({ account: 'rosa', what: 'group', name: 'Garden Committee', topics: [] })
     expect((await press(`https://11th.garden/api/unsubscribe/${attempt}`)).status).toBe(200)
     expect(await service.choicesOf(TENANT, 'rosa')).toMatchObject({ often: 'AsItComes', groups: [{ name: 'Garden Committee', often: 'Never' }] })
+  })
+
+  it('stops only what one is about, where that is what somebody picks', async () => {
+    await choose({ often: 'AsItComes', tags: [{ name: 'dues', often: 'Weekly' }] })
+    await send({ ...news, tags: ['Seed swaps', 'Dues'] })
+    // What they said of the one before the other was sooner.
+    await choose({ often: 'AsItComes', tags: [] })
+    await send({ ...news, tags: ['Seed swaps', 'Dues'] })
+    const attempt = await latest()
+    expect(await service.stopsWhat(TENANT, attempt)).toMatchObject({ what: 'group', topics: ['Seed swaps', 'Dues'] })
+    // Of that email alone: whoever has the link can write anything there.
+    expect(await service.stopFrom(TENANT, attempt, 'Meetings')).toBeUndefined()
+    await service.stopFrom(TENANT, attempt, 'Dues')
+    expect(await service.choicesOf(TENANT, 'rosa')).toMatchObject({ often: 'AsItComes', groups: [], tags: [{ name: 'Dues', often: 'Never' }] })
+    await send({ ...news, tags: ['Dues'], subject: 'Where dues go' })
+    await send({ ...news, tags: ['Seed swaps'], subject: 'Tomato seedlings are here' })
+    const subjects = (await mailbox()).map(({ subject }) => subject)
+    expect(subjects).toContain('Tomato seedlings are here')
+    expect(subjects).not.toContain('Where dues go')
   })
 
   it('is nothing for what nobody can turn off, or for one nobody has', async () => {
@@ -531,6 +642,18 @@ describe('whoever has what is due done', () => {
       vi.unstubAllEnvs()
     }
   })
+})
+
+it('is no preview’s to send after going back, which knows nothing of previews', async () => {
+  await send(news)
+  await database.pool.query("update delivery_deliveries set preview = true, idempotency_key = 'one'")
+  const migrations = declaredMigrations(ROOT)!
+  await rollback(database.pool, migrations.directory, migrations, { to: '0004_campaigns' })
+  try {
+    expect((await database.pool.query('select d.phase, a.phase as attempt, idempotency_key as key from delivery_deliveries d join delivery_attempts a on a.delivery_id = d.id')).rows).toEqual([{ phase: 'Cancelled', attempt: 'Cancelled', key: null }])
+  } finally {
+    await migrate(database.pool, migrations.directory, migrations)
+  }
 })
 
 // Last: it takes the tables' columns away.

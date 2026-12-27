@@ -1,7 +1,7 @@
 import { and, count, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import { answerTo, writerAt } from './addresses.ts'
 import { withChoices } from './at-its-foot.ts'
-import { getConfig } from './config.ts'
+import { getConfig, isPreview } from './config.ts'
 import { ContactsUnavailable, contactOf } from './contacts.ts'
 import { db } from './db.ts'
 import { filesUnder, inFull, isPaper, moveTo, ofAttempt, ofDelivery, record, today, whole, type Attempt, type Delivery } from './deliveries.ts'
@@ -54,7 +54,7 @@ const AT_ONCE = 8
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const domainOf = (address: string) => address.slice(address.lastIndexOf('@') + 1).toLowerCase()
-const contactsAt = (tenant: string) => `contacts ${tenant}`
+const contactsAt = (tenant: string) => `${isPreview() ? 'preview ' : ''}contacts ${tenant}`
 const domainAt = (carrier: Provider, address: string) => `${carrier} ${domainOf(address)}`
 
 /** How long the database may be away before what went is taken not to have: less than what is left of whoever has it. */
@@ -194,10 +194,16 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
   }
 }
 
-/** Of the sites this deployment serves. Another may keep what is its own in the same database: that is not to be taken, put off, or waited for. */
+/**
+ * What is this deployment's to send. Another may keep what is its own in the
+ * same database, for a site this one does not serve, or as a preview of the same
+ * one: that is not to be taken, put off, or waited for. Least of all by a
+ * preview, whose email goes to nobody.
+ */
 const ofOurs = (): SQL => {
   const only = onlySite()
-  return only === undefined ? sql`` : sql`and tenant = ${only}`
+  const isOurs = sql`(select preview from ${deliveries} where ${deliveries.tenant} = ${attempts.tenant} and ${deliveries.id} = ${attempts.deliveryId}) = ${isPreview()}`
+  return only === undefined ? isOurs : sql`${attempts.tenant} = ${only} and ${isOurs}`
 }
 
 /** The next that is due, for whoever asks first: what is for one person before what is for many. One that was taken before, and never put down, has been tried once more. */
@@ -210,7 +216,8 @@ const take = async ({ email = true, only }: { email?: boolean; only?: Pick<Deliv
       select tenant, id from ${attempts}
       where next_try_at <= now() and phase in ('Waiting', 'Sending')
         ${email ? sql`` : sql`and method <> 'Email'`}
-        ${only ? sql`and tenant = ${only.tenant} and delivery_id = ${only.id}` : ofOurs()}
+        ${only ? sql`and tenant = ${only.tenant} and delivery_id = ${only.id}` : sql``}
+        and ${ofOurs()}
       order by bulk, next_try_at limit 1 for update skip locked
     )
     update ${attempts} set phase = 'Sending', next_try_at = now() + ${GIVEN_UP_AFTER}::interval, updated_at = now(),
@@ -246,7 +253,7 @@ export const sendNow = async (site: Site, siteName: string, id: string): Promise
 /** How long until something is due, in milliseconds. Undefined where nothing ever is. */
 const nextIn = async (carrier: string): Promise<number | undefined> => {
   const { rows } = await (await db()).execute<{ wait: string | null }>(sql`
-    select extract(epoch from (min(next_try_at) - now())) * 1000 as wait from ${attempts} where next_try_at is not null and phase in ('Waiting', 'Sending') ${ofOurs()}`)
+    select extract(epoch from (min(next_try_at) - now())) * 1000 as wait from ${attempts} where next_try_at is not null and phase in ('Waiting', 'Sending') and ${ofOurs()}`)
   if (rows[0]?.wait == null) return undefined
   const [held] = await heldAmong([carrier])
   return Math.max(0, Number(rows[0].wait), held?.forMs ?? 0)
@@ -324,6 +331,6 @@ export const heldUp = async (site: Site): Promise<{ why: HeldFor; waiting: numbe
   const [{ waiting }] = await (await db())
     .select({ waiting: count() })
     .from(attempts)
-    .where(and(eq(attempts.tenant, site.tenant), isNotNull(attempts.nextTryAt), inArray(attempts.phase, ['Waiting', 'Sending'])))
+    .where(and(eq(attempts.tenant, site.tenant), isNotNull(attempts.nextTryAt), inArray(attempts.phase, ['Waiting', 'Sending']), ofOurs()))
   return waiting > 0 ? { why: held[0].why, waiting } : undefined
 }

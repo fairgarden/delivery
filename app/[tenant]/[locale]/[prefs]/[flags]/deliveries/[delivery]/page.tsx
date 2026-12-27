@@ -10,6 +10,7 @@ import { Field, FieldDescription, FieldLabel } from '@fairgarden/design/forms/fi
 import { Input } from '@fairgarden/design/forms/input'
 import { RecordHeaderFact } from '@fairgarden/design/page/record-header'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
+import { isPreview } from '@fairgarden/delivery/lib/config'
 import { canGoAgain, canPrint, canTakeBack, findDelivery, isPaper, isUpToThem, listedIn, mayHaveGone, wasRead, type Attempt, type Delivery, type Event } from '@fairgarden/delivery/lib/deliveries'
 import { href, type Place } from '@fairgarden/delivery/lib/href'
 import { answersTo } from '@fairgarden/delivery/lib/incoming'
@@ -376,6 +377,8 @@ const said = ({ act, method, by }: Event, app: string, methodWords: string): Rea
       return <LocaleDeliveries.ActGathered />
     case 'on_paper':
       return <LocaleDeliveries.ActOnPaper />
+    case 'by_itself':
+      return <LocaleDeliveries.ActByItself />
   }
 }
 
@@ -447,6 +450,11 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
         </>
       }
     >
+      {delivery.preview && !isPreview() ? (
+        <Alert status="warning" statusLabel={<Locale.StatusWarning />} title={<Locale.FromPreview />}>
+          <Locale.FromPreviewNote />
+        </Alert>
+      ) : null}
       {notice ? (
         <Alert status={notice.status} statusLabel={notice.status === 'success' ? <Locale.StatusSuccess /> : <Locale.StatusWarning />} title={notice.title}>
           {notice.note}
@@ -454,7 +462,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
       ) : null}
       {reason && !upToThem ? (
         <Alert status={phase === 'Failed' ? 'danger' : 'warning'} statusLabel={phase === 'Failed' ? <Locale.StatusError /> : <Locale.StatusWarning />} title={phase === 'Failed' ? <Locale.PhaseFailed /> : undefined}>
-          {reasonIn(reason, delivery.method)}
+          {reasonIn(reason, delivery.method)} {reason === 'Bounced' && events.some(({ act }) => act === 'delivered') ? <LocaleDeliveries.CameBackLate /> : null}
         </Alert>
       ) : null}
 

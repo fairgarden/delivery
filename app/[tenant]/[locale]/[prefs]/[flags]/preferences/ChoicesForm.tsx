@@ -7,7 +7,8 @@ import { Radio } from '@fairgarden/design/forms/radio'
 import { RadioGroup } from '@fairgarden/design/forms/radio-group'
 import type from '@fairgarden/design/utils/type.module.css'
 import { groupKey, type Choices } from '@fairgarden/delivery/lib/often'
-import type { Often } from '@fairgarden/delivery/lib/schema'
+import type { Heard } from '@fairgarden/delivery/lib/preferences'
+import type { Choice, Often } from '@fairgarden/delivery/lib/schema'
 import { Note, Stack } from '@fairgarden/delivery/lib/ui/Page'
 import styles from './choices.module.css'
 import { LocalePreferences } from './_locales'
@@ -44,24 +45,53 @@ export const OFTEN_ANSWERS: readonly { value: Often; words: ReactNode; note: Rea
   { value: 'Never', words: <LocalePreferences.Never />, note: <LocalePreferences.NeverNote /> },
 ]
 
+/** The same question of each group, or of each topic: folded away until somebody has said something of one, as most never do. */
+function OfEach({ title, note, names, kept, named, answer, titleOf }: { title: ReactNode; note: ReactNode; names: readonly string[]; kept: readonly Choice[]; /** What the form calls each name, and the answer for it, before its place. */ named: string; answer: string; titleOf: (name: string) => ReactNode }) {
+  if (names.length === 0) return null
+  return (
+    <Collapsible defaultOpen={kept.length > 0}>
+      <CollapsibleTrigger>{title}</CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className={styles.groups}>
+          <p>{note}</p>
+          {names.map((name, place) => (
+            <div key={name}>
+              <input type="hidden" name={`${named}-${place}`} value={name} />
+              <Question
+                small
+                name={`${answer}-${place}`}
+                title={titleOf(name)}
+                value={kept.find((choice) => groupKey(choice.name) === groupKey(name))?.often ?? ''}
+                answers={[
+                  { value: '', words: <LocalePreferences.LikeTheRest /> },
+                  ...OFTEN_ANSWERS.map(({ value, words }) => ({ value, words: value === 'Never' ? <LocalePreferences.NotAtAll /> : words })),
+                ]}
+              />
+            </div>
+          ))}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
 /** The same questions whoever answers them: on their own page, or read out by somebody who fills it in for them. With when they were last kept for its `key`, as what is kept can be other than what was picked: on paper everything comes once a month. */
 export function ChoicesForm({
   kept,
-  writers,
+  heard,
   named,
   paper,
   save,
 }: {
   kept: Choices
-  /** Those who have written to them, as each signs it: empty for the organization itself. */
-  writers: readonly string[]
+  /** Those who have written to them, as each signs it, empty for the organization itself; and what about. */
+  heard: Heard
   /** What the organization is called. */
   named: string
   /** Whether it can be on paper. */
   paper: boolean
   save: (form: FormData) => Promise<void>
 }) {
-  const chosen = (name: string) => kept.groups.find((group) => groupKey(group.name) === groupKey(name))?.often ?? ''
   return (
     <form action={save}>
       <Stack>
@@ -77,35 +107,28 @@ export function ChoicesForm({
             ]}
           />
         ) : null}
-        {writers.length > 0 ? (
-          <Collapsible defaultOpen={kept.groups.length > 0}>
-            <CollapsibleTrigger>
-              <LocalePreferences.ByGroup />
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <div className={styles.groups}>
-                <p>
-                  <LocalePreferences.ByGroupNote />
-                </p>
-                {writers.map((name, place) => (
-                  <div key={name}>
-                    <input type="hidden" name={`writer-${place}`} value={name} />
-                    <Question
-                      small
-                      name={`group-${place}`}
-                      title={name ? <bdi>{name}</bdi> : <LocalePreferences.FromItself name={named} />}
-                      value={chosen(name)}
-                      answers={[
-                        { value: '', words: <LocalePreferences.LikeTheRest /> },
-                        ...OFTEN_ANSWERS.map(({ value, words }) => ({ value, words: value === 'Never' ? <LocalePreferences.NotAtAll /> : words })),
-                      ]}
-                    />
-                  </div>
-                ))}
-              </div>
-            </CollapsiblePanel>
-          </Collapsible>
-        ) : null}
+        <OfEach
+          title={<LocalePreferences.ByGroup />}
+          note={<LocalePreferences.ByGroupNote />}
+          names={heard.writers}
+          kept={kept.groups}
+          named="writer"
+          answer="group"
+          titleOf={(name) => (name ? <bdi>{name}</bdi> : <LocalePreferences.FromItself name={named} />)}
+        />
+        <OfEach
+          title={<LocalePreferences.ByTopic />}
+          note={
+            <>
+              <LocalePreferences.ByTopicNote /> <LocalePreferences.MoreThanOne />
+            </>
+          }
+          names={heard.topics}
+          kept={kept.tags}
+          named="about"
+          answer="topic"
+          titleOf={(name) => <bdi>{name}</bdi>}
+        />
         <Stack tight>
           <Note>
             <LocalePreferences.Always /> <LocalePreferences.LeftOut />

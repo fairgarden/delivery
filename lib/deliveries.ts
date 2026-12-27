@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm'
 import type { DeliverySpec } from './api.ts'
 import { blackedOut, censor, type Words } from './censor.ts'
-import { getConfig } from './config.ts'
+import { getConfig, isPreview } from './config.ts'
 import { ContactsUnavailable, contactOf } from './contacts.ts'
 import { db, type Executor } from './db.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
@@ -89,6 +89,9 @@ export const record = (database: Executor, { tenant, id }: Pick<Delivery, 'tenan
 export const ofAttempt = ({ tenant, id }: Pick<Attempt, 'tenant' | 'id'>) => and(eq(attempts.tenant, tenant), eq(attempts.id, id))
 export const ofDelivery = ({ tenant, id }: Pick<Delivery, 'tenant' | 'id'>) => and(eq(deliveries.tenant, tenant), eq(deliveries.id, id))
 
+/** What this deployment was given itself. A preview may have the site's database, and what one of them was given is not the other's to send, or to have anybody see to. */
+export const ofThisOne = () => eq(deliveries.preview, isPreview())
+
 /** Where an attempt has got to, and with it the delivery it is the latest of. Once it is out of the door nobody needs the whole of it any more. */
 export const moveTo = async (
   database: Executor,
@@ -115,7 +118,7 @@ const takeAlong = async (database: Executor, tenant: string, digestId: string, {
   await database.update(deliveries).set(became).where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
   await database
     .update(attempts)
-    .set({ ...became, ...(sentOn ? { sentOn } : {}), ...(receivedOn ? { receivedOn } : {}) })
+    .set({ ...became, ...(sentOn ? { sentOn } : {}), ...(receivedOn === undefined ? {} : { receivedOn }) })
     .where(and(eq(attempts.tenant, tenant), inArray(attempts.deliveryId, within)))
 }
 
@@ -168,7 +171,7 @@ export const accept = async (site: Site, service: Service, spec: DeliverySpec): 
   const database = await db()
   const sameAgain = async () => {
     if (idempotencyKey === null) return undefined
-    const [before] = await database.select().from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.service, service.name), eq(deliveries.idempotencyKey, idempotencyKey)))
+    const [before] = await database.select().from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.service, service.name), eq(deliveries.idempotencyKey, idempotencyKey), ofThisOne()))
     if (before && !marks.includes(before.digest)) throw new NotTheSame()
     return before && { delivery: before, isNew: false }
   }
@@ -215,6 +218,7 @@ export const accept = async (site: Site, service: Service, spec: DeliverySpec): 
         method,
         phase: 'Waiting',
         expiresAt: expiresAt ? new Date(expiresAt) : null,
+        preview: isPreview(),
       })
       .onConflictDoNothing()
       .returning()
@@ -303,10 +307,11 @@ const cameOfOne = async (which: SQL | undefined, outcome: Outcome): Promise<bool
       if (attempt.reason !== 'Complained') await moveTo(tx, attempt, { phase: 'Delivered', reason: 'Complained', receivedOn: attempt.receivedOn ?? today() })
       return true
     }
-    // Said again, or late: a bounce after it arrived is some other server's word for it.
-    if (attempt.phase === 'Delivered' || attempt.phase === 'Failed') return true
+    // Said again, or late.
+    if (attempt.phase === 'Failed' || (attempt.phase === 'Delivered' && (outcome === 'delivered' || attempt.reason === 'Complained'))) return true
     if (outcome === 'delivered') await moveTo(tx, attempt, { phase: 'Delivered', receivedOn: today() })
-    else await moveTo(tx, attempt, { phase: 'Failed', reason: 'Bounced' })
+    // One mail server took it, and another has sent it back since: whoever looks after deliveries is to know.
+    else await moveTo(tx, attempt, { phase: 'Failed', reason: 'Bounced', receivedOn: null })
     await record(tx, delivery, outcome === 'delivered' ? 'delivered' : 'failed', { method: attempt.method })
     return true
   })
@@ -521,12 +526,12 @@ export const toDo = async (tenant: string): Promise<{ failed: Listed[]; toMail: 
   const looked = and(eq(attempts.phase, 'Waiting'), isNull(attempts.nextTryAt))
   const [failed, waiting] = await Promise.all([
     // One with secrets in it was of use for some minutes, to somebody who has asked for another by now.
-    database.select(LISTED).from(deliveries).where(and(eq(deliveries.tenant, tenant), isNull(deliveries.mailingId), isNull(deliveries.digestId), eq(deliveries.phase, 'Failed'), or(eq(deliveries.censored, false), sql`${deliveries.method} <> 'Email'`))).orderBy(asc(deliveries.createdAt)).limit(100),
+    database.select(LISTED).from(deliveries).where(and(eq(deliveries.tenant, tenant), ofThisOne(), isNull(deliveries.mailingId), isNull(deliveries.digestId), eq(deliveries.phase, 'Failed'), or(eq(deliveries.censored, false), sql`${deliveries.method} <> 'Email'`))).orderBy(asc(deliveries.createdAt)).limit(100),
     database
       .select(LISTED)
       .from(deliveries)
       .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id)))
-      .where(and(eq(deliveries.tenant, tenant), eq(deliveries.phase, 'Waiting'), looked))
+      .where(and(eq(deliveries.tenant, tenant), ofThisOne(), eq(deliveries.phase, 'Waiting'), looked))
       .orderBy(asc(deliveries.createdAt))
       .limit(200),
   ])
@@ -562,7 +567,7 @@ export const listedIn = async (tenant: string, digestId: string): Promise<Listed
  */
 const toldPhase = ({ category, phase }: Pick<Row, 'category' | 'phase'>): Phase | 'Handled' => (category === 'CanWait' ? 'Handled' : phase === 'Held' ? 'Waiting' : phase)
 
-/** As the app that sent it has it: how far along it is, and never where it went. */
+/** As the app that sent it has it: how far along it is, and never where it went. That a number follows it there is for whoever looks after deliveries: the post office tells anybody who has one the town. */
 export const asObject = ({ delivery, attempts: tried }: { delivery: Row | Delivery; attempts: Attempt[] }, apiVersion: string) => {
   const [latest] = tried
   const opened = tried.find(({ openedAt }) => openedAt)?.openedAt
@@ -592,7 +597,6 @@ export const asObject = ({ delivery, attempts: tried }: { delivery: Row | Delive
       ...(latest?.sentOn && !seenTo ? { sentOn: latest.sentOn } : {}),
       ...(latest?.receivedOn && !seenTo ? { receivedOn: latest.receivedOn } : {}),
       ...(opened && !seenTo ? { openedAt: opened.toISOString() } : {}),
-      ...(latest?.tracking && !seenTo ? { trackingNumber: latest.tracking } : {}),
     },
   }
 }

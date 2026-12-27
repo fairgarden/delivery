@@ -173,7 +173,7 @@ describe('whatever comes in', () => {
 
   it('tells no app that somebody is away, where that says who has its news at once', async () => {
     const away = { 'Auto-Submitted': 'auto-replied' }
-    const news = await send({ category: 'CanWait', digest: { summary: 'On Saturday.', url: 'https://members.garden.test/news/sale' } })
+    const news = await send({ category: 'CanWait', digest: { summary: 'On Saturday.', url: 'https://members.garden.test/news/swap' } })
     await service.work(TENANT)
     const dues = await send()
     const said = async (to: string, headers: Record<string, string> = {}) => comesIn(mail({ to, subject: 'I am away', headers: { ...away, ...headers } }), [to])

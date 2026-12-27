@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { isPreview } from './config.ts'
 import { db } from './db.ts'
 import { gates, type HeldFor } from './schema.ts'
 import { onlySite } from './site.ts'
@@ -78,10 +79,11 @@ export const heldAmong = async (names: readonly string[]): Promise<Held[]> => {
  * Whose turn it is to work through what is due: one process at a time, so that
  * every page somebody opens does not start another. Two would do no harm, only
  * twice the asking: each email is taken by one of them. A deployment for one site
- * has turns of its own, as nobody else's would come to what is there.
+ * has turns of its own, as nobody else's would come to what is there, and so has
+ * a preview.
  */
 
-const turn = () => ['queue', onlySite()].filter(Boolean).join(' ')
+const turn = () => ['queue', isPreview() && 'preview', onlySite()].filter(Boolean).join(' ')
 const TURN_MS = 60_000
 
 export const takeTurn = async (): Promise<boolean> => {

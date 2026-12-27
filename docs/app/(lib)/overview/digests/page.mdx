@@ -73,8 +73,15 @@ than 96 KB has only the first paragraph of each.
 | Once a month | On the first Monday |
 | Only what every member gets | No news |
 
-They can choose the same for one group, by the name it writes under, or *Not at
-all*. News is left out if its `expiresAt` comes before the digest does.
+They can choose the same for one group, by the name it writes under, or for one topic,
+which is one of the [`tags`](/overview/sending#what-belongs-together) an app gave it, or
+*Not at all*. News that several of their answers are about goes by the soonest of
+them, unless one is *Not at all*.
+
+Only those who have written to them are there to choose, and only what that was about.
+Nobody knows every tag beforehand, so each is added once some news with it has come.
+
+News is left out if its `expiresAt` comes before the digest does.
 
 Somebody with nothing waiting gets no digest.
 
@@ -102,13 +109,18 @@ have it, and an app cannot give it an `unsubscribe`.
 The app is told when it has gone to each person, unlike with news. Until somebody's
 digest goes it is `Waiting`.
 
+It does not wait for a digest that is held up. If that has not gone a day before
+`readBy`, or five days before where the digest is a letter that nobody has mailed, this
+goes on its own, by email. Its history says so.
+
 Say so only of what a member has to have for as long as they are one.
 
 ## Less often, or not at all
 
 Every digest has two links at its foot: *Change How Often*, and *Get No More News*.
 News that goes by itself has them too, put under what the app wrote as it is sent.
-There the second stops that group's news alone.
+There the second stops that group's news alone, or, for whoever picks one of its tags on
+the page it opens, what is about that, from any group.
 
 Mail programs show a button to unsubscribe, which does the same. An app gives no
 `unsubscribe` of its own with news, and has no list to keep.
@@ -127,5 +139,5 @@ page, which says so to them.
 
 ## Trying it
 
-On a computer this is being worked on, the mailbox at `/dev/mailbox` has a button
-that sends every digest at once, whatever day it is.
+On a computer this is being worked on, and on a preview, the mailbox at `/dev/mailbox`
+has a button that sends every digest at once, whatever day it is.

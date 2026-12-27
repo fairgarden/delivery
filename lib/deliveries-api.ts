@@ -4,7 +4,8 @@ import type { z } from 'zod'
 import { API_VERSION, DeliveryRequest, failure, MailingRequest, NO_STORE, wrongWith } from './api.ts'
 import { NotCensored } from './censor.ts'
 import { accept, asObject, findDelivery, letGoOfOver, NoSuchMessage, NotTheSame, sweep } from './deliveries.ts'
-import { gatherDue } from './digests.ts'
+import { getConfig } from './config.ts'
+import { gatherDue, letGoOfLate } from './digests.ts'
 import { messageFor, messagesFor, passOnAll } from './handoff.ts'
 import { catchUp, fileOf } from './incoming.ts'
 import { logError } from './log.ts'
@@ -46,13 +47,19 @@ export const seeToTheRest = (site: Site | undefined): void =>
         // First what is due to be put together, which then goes with the rest: in the time there is for both.
         const until = Date.now() + WORKS_FOR_MS
         await each(() => gatherDue(site, nameOf, { worksFor: WORKS_FOR_MS / 3 }))
+        await each(letGoOfLate)
         await workThrough(site, nameOf, { worksFor: until - Date.now() })
       }),
       each(letGoOfOver),
-      each(async () => {
-        await each(lookForMail)
-        await passOnAll(site)
-      }),
+      // What comes in is no preview's either: that would take it from under the site, and have it go to apps that are being worked on.
+      ...(getConfig().email.isReal
+        ? [
+            each(async () => {
+              await each(lookForMail)
+              await passOnAll(site)
+            }),
+          ]
+        : []),
       each(sweep),
     ])
   })

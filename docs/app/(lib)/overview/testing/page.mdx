@@ -30,7 +30,23 @@ the id service and for an app beside it. Email goes into the mailbox at
 On a computer this is being worked on, no email goes any further than `/dev/mailbox`,
 which has each one whole and asks nobody to sign in. A button there sends
 [digests](/overview/digests) without waiting for Monday. There is no such page
-wherever email is sent, but for a demo with `FG_DELIVERY_MOCK_EMAIL`.
+wherever email is sent.
 
 `pnpm dev` is such a computer. A production build is one only with a `FG_DELIVERY_URL` at
 `localhost`: that a request says it came there is not enough.
+
+## Previews
+
+A preview on Vercel sends nobody anything. Its email goes to its own `/dev/mailbox`,
+whatever there is to send it through, and it takes no mail in. It may have the same
+database as the site: neither sends what the other was given, or has it in its *To do*.
+
+Whoever reads that mailbox could sign in as anybody. So it shows its email only while
+[Deployment Protection](https://vercel.com/docs/deployment-protection) is on, as it is
+unless somebody turned it off. The preview finds that out by asking for its own page as a
+stranger.
+
+| To have a preview | |
+| --- | --- |
+| Send real email | `FG_DELIVERY_PREVIEW_EMAIL=true` |
+| Show its mailbox to anybody | `FG_DELIVERY_MOCK_EMAIL=true` |

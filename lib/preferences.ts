@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { db, type Executor } from './db.ts'
-import { moveTo, ofAttempt, ofDelivery, record, whole, type Attempt, type Delivery } from './deliveries.ts'
-import { asKept, groupKey, oftenFrom, planFor, UNTOLD, type Choices, type Plan } from './often.ts'
-import { attempts, deliveries, mailings, people, preferences } from './schema.ts'
+import { moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { asKept, groupKey, oftenOf, planFor, UNTOLD, type Choices, type Plan } from './often.ts'
+import { attempts, deliveries, mailings, people, preferences, type Choice } from './schema.ts'
 import { paperDigestsOf } from './settings.ts'
 
 /**
@@ -36,8 +36,8 @@ const theirs = (tenant: string, account: string) => and(eq(preferences.tenant, t
 export const choicesIn = async (database: Executor, tenant: string, account: string): Promise<Kept> => {
   const [kept] = await database.select().from(preferences).where(theirs(tenant, account))
   if (!kept) return { ...UNTOLD, changedBy: null, changedAt: null, openedBy: null, openedAt: null }
-  const { often, method, groups, changedBy, changedAt, openedBy, openedAt } = kept
-  return { often, method: method === 'Mail' ? 'Mail' : 'Email', groups, changedBy, changedAt, openedBy, openedAt }
+  const { often, method, groups, tags, changedBy, changedAt, openedBy, openedAt } = kept
+  return { often, method: method === 'Mail' ? 'Mail' : 'Email', groups, tags, changedBy, changedAt, openedBy, openedAt }
 }
 
 export const choicesOf = async (tenant: string, account: string): Promise<Kept> => choicesIn(await db(), tenant, account)
@@ -47,7 +47,7 @@ export const choicesOf = async (tenant: string, account: string): Promise<Kept> 
  * have said something of already: empty for the organization itself. Not every
  * group there is: that somebody has heard nothing from one is no reason to ask.
  */
-export const writersTo = async (tenant: string, account: string, choices: Choices): Promise<string[]> => {
+const writersTo = async (tenant: string, account: string, choices: Choices): Promise<string[]> => {
   const found = await (await db())
     .select({ name: deliveries.fromName })
     .from(deliveries)
@@ -55,9 +55,38 @@ export const writersTo = async (tenant: string, account: string, choices: Choice
     .groupBy(deliveries.fromName)
     .orderBy(desc(sql`max(${deliveries.createdAt})`))
     .limit(100)
+  return named([...found.map((each) => each.name ?? ''), ...choices.groups.map((group) => group.name)])
+}
+
+/**
+ * What news has been about for somebody, by its tags, and anything they have
+ * said something of already. An app tags what it likes, so nobody knows them all
+ * beforehand: one is there to choose once there was some for them.
+ */
+const topicsFor = async (tenant: string, account: string, choices: Choices): Promise<string[]> => {
+  const { rows } = await (await db()).execute<{ tag: string }>(sql`
+    select tag from ${deliveries}, unnest(${deliveries.tags}) as tag
+    where ${deliveries.tenant} = ${tenant} and ${deliveries.account} = ${account} and ${deliveries.category} = 'CanWait'
+    group by tag order by max(${deliveries.createdAt}) desc limit 100`)
+  return named([...rows.map((each) => each.tag), ...choices.tags.map((choice) => choice.name)])
+}
+
+/** Each once, however it was written, the way it was written last. */
+const named = (all: readonly string[]): string[] => {
   const names = new Map<string, string>()
-  for (const name of [...found.map((each) => each.name ?? ''), ...choices.groups.map((group) => group.name)]) if (!names.has(groupKey(name))) names.set(groupKey(name), name)
+  for (const name of all) if (!names.has(groupKey(name))) names.set(groupKey(name), name)
   return [...names.values()].sort((one, other) => one.localeCompare(other))
+}
+
+/** Whom, and what, there is for somebody to choose for. */
+export interface Heard {
+  writers: string[]
+  topics: string[]
+}
+
+export const heardBy = async (tenant: string, account: string, choices: Choices): Promise<Heard> => {
+  const [writers, topics] = await Promise.all([writersTo(tenant, account, choices), topicsFor(tenant, account, choices)])
+  return { writers, topics }
 }
 
 /** What to call somebody nobody has looked up yet: what they were called the last time, or signed in as. */
@@ -122,7 +151,7 @@ export const heldFor = async (tx: Executor, tenant: string, account: string): Pr
   return found.map(({ attempt, delivery, mailing }) => ({ attempt, delivery: whole(delivery, mailing) }))
 }
 
-const isHeld = (tenant: string) => and(eq(deliveries.tenant, tenant), eq(deliveries.phase, 'Held'), isNull(deliveries.digestId))
+const isHeld = (tenant: string) => and(eq(deliveries.tenant, tenant), eq(deliveries.phase, 'Held'), isNull(deliveries.digestId), ofThisOne())
 
 /** How much waits for somebody's digest, on a site. */
 export const countHeld = async (tenant: string): Promise<number> => (await db()).$count(deliveries, isHeld(tenant))
@@ -138,7 +167,7 @@ export const saveChoices = async (tenant: string, account: string, by: string, w
     await holdStill(tx, tenant, account)
     const before = await choicesIn(tx, tenant, account)
     const choices = asKept(typeof what === 'function' ? what(before) : what)
-    const values = { ...choices, groups: [...choices.groups], changedBy: by, changedAt: new Date() }
+    const values = { ...choices, groups: [...choices.groups], tags: [...choices.tags], changedBy: by, changedAt: new Date() }
     await tx.insert(preferences).values({ tenant, account, ...values }).onConflictDoUpdate({ target: [preferences.tenant, preferences.account], set: values })
 
     const [now, paper] = [new Date(), await paperDigestsOf(tenant, tx)]
@@ -147,7 +176,7 @@ export const saveChoices = async (tenant: string, account: string, by: string, w
       // It is due, and goes with the next that is written.
       if (plan.go === 'in-digest' && delivery.heldUntil && delivery.heldUntil <= now) continue
       // As it comes, from now on: what has come so far is one email, and not one each.
-      if (plan.go === 'now' && oftenFrom(choices, delivery.fromName) === 'AsItComes') await tx.update(deliveries).set({ heldUntil: now }).where(ofDelivery(delivery))
+      if (plan.go === 'now' && oftenOf(choices, delivery) === 'AsItComes') await tx.update(deliveries).set({ heldUntil: now }).where(ofDelivery(delivery))
       else await goBy(tx, attempt, delivery, plan)
     }
   })
@@ -211,29 +240,30 @@ export const somebodyAt = async (tenant: string, account: string): Promise<{ acc
  * Wanting no more, from the email itself.
  */
 
-/** What the link in an email stops: all that can wait, from a digest, and one of those who write, from anything else. */
-export type Stops = { account: string; what: 'all' } | { account: string; what: 'group'; name: string }
+/** What the link in an email stops: all that can wait, from a digest, and one of those who write, from anything else. That was about something too, and they may want no more of that alone. */
+export type Stops = { account: string; what: 'all' } | { account: string; what: 'group'; name: string; topics: readonly string[] }
 
 /** What an attempt's own link stops. The attempt's ID is known to whoever got it, and to nobody else. Undefined for one that nobody can choose not to have. */
 export const stopsWhat = async (tenant: string, attemptId: string): Promise<Stops | undefined> => {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(attemptId)) return undefined
   const [found] = await (await db())
-    .select({ account: deliveries.account, category: deliveries.category, name: deliveries.fromName })
+    .select({ account: deliveries.account, category: deliveries.category, name: deliveries.fromName, topics: deliveries.tags })
     .from(attempts)
     .innerJoin(deliveries, and(eq(deliveries.tenant, attempts.tenant), eq(deliveries.id, attempts.deliveryId)))
     .where(and(eq(attempts.tenant, tenant), eq(attempts.id, attemptId), inArray(deliveries.category, ['CanWait', 'Digest'])))
   if (!found?.account) return undefined
-  return found.category === 'Digest' ? { account: found.account, what: 'all' } : { account: found.account, what: 'group', name: found.name ?? '' }
+  return found.category === 'Digest' ? { account: found.account, what: 'all' } : { account: found.account, what: 'group', name: found.name ?? '', topics: found.topics }
 }
 
-/** They want no more of it: only what every member is to have, or none of that group's. */
-export const stopFrom = async (tenant: string, attemptId: string): Promise<Stops | undefined> => {
+/** They want no more of it: only what every member is to have, or none of that group's; or, with `topic`, none about that, whoever writes it. */
+export const stopFrom = async (tenant: string, attemptId: string, topic?: string): Promise<Stops | undefined> => {
   const stops = await stopsWhat(tenant, attemptId)
-  if (!stops) return undefined
-  await saveChoices(tenant, stops.account, stops.account, (before) =>
-    stops.what === 'all'
-      ? { ...before, often: 'Never', groups: before.groups.filter((group) => group.often === 'Never') }
-      : { ...before, groups: [...before.groups.filter((group) => groupKey(group.name) !== groupKey(stops.name)), { name: stops.name, often: 'Never' }] }
-  )
+  if (!stops || (topic !== undefined && !(stops.what === 'group' && stops.topics.includes(topic)))) return undefined
+  const isOff = ({ often }: Choice) => often === 'Never'
+  const without = (choices: readonly Choice[], name: string): Choice[] => [...choices.filter((choice) => groupKey(choice.name) !== groupKey(name)), { name, often: 'Never' }]
+  await saveChoices(tenant, stops.account, stops.account, (before) => {
+    if (stops.what === 'all') return { ...before, often: 'Never', groups: before.groups.filter(isOff), tags: before.tags.filter(isOff) }
+    return topic === undefined ? { ...before, groups: without(before.groups, stops.name) } : { ...before, tags: without(before.tags, topic) }
+  })
   return stops
 }

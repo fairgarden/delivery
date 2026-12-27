@@ -49,6 +49,8 @@ export interface Config {
     sesTopicArn: string | undefined
     /** `FG_DELIVERY_MOCK_EMAIL=true`: the mock mailbox even on a public host. */
     forceMock: boolean
+    /** Whether email gets to anybody: on a preview, only with `FG_DELIVERY_PREVIEW_EMAIL=true`. */
+    isReal: boolean
   }
   /**
    * Where what goes with a delivery is kept: Vercel Blob when the project has a
@@ -168,6 +170,12 @@ export const isLocalHost = (hostname: string): boolean =>
  * such a computer only where `FG_DELIVERY_URL` says that.
  */
 export const isAtHome = (): boolean => isLocalHost(new URL(publicUrl()).hostname) && (process.env.NODE_ENV !== 'production' || env('FG_DELIVERY_URL') !== undefined)
+
+/**
+ * Whether this is a preview: a deployment of what is still being worked on,
+ * beside the one that people use, and often on the same database as that.
+ */
+export const isPreview = (): boolean => env('VERCEL_ENV') === 'preview'
 
 /**
  * Whether a host is one of this deployment's own, for a request that has its
@@ -307,6 +315,7 @@ export const getConfig = (): Config => {
       resendWebhookSecret: env('FG_DELIVERY_RESEND_WEBHOOK_SECRET'),
       sesTopicArn: env('FG_DELIVERY_SES_TOPIC_ARN'),
       forceMock: env('FG_DELIVERY_MOCK_EMAIL') === 'true',
+      isReal: !isPreview() || env('FG_DELIVERY_PREVIEW_EMAIL') === 'true',
     },
     storage: {
       // What files-sdk looks for: a token, or a store read with the deployment's own identity.

@@ -580,6 +580,14 @@ export interface Messages {
    */
   BlackedOut: Message<Record<never, never>>
   /**
+   * After why it did not arrive, for an email that one mail server took and another sent back.
+   *
+   * ```ftl
+   * came-back-late = It was marked as arrived before that.
+   * ```
+   */
+  CameBackLate: Message<Record<never, never>>
+  /**
    * ```ftl
    * history = What happened
    * ```
@@ -698,6 +706,12 @@ export interface Messages {
    * ```
    */
   ActOnPaper: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this has a day to be read by.
+   * ```
+   */
+  ActByItself: Message<Record<never, never>>
   /**
    * Variables:
    *   $to (String) - The address it went to.

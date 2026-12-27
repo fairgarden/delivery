@@ -6,7 +6,7 @@ import { Alert } from '@fairgarden/design/feedback/alert'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { Link } from '@fairgarden/delivery/lib/link'
 import { namesOf } from '@fairgarden/delivery/lib/people'
-import { choicesOf, somebodyAt, wereOpened, writersTo } from '@fairgarden/delivery/lib/preferences'
+import { choicesOf, heardBy, somebodyAt, wereOpened } from '@fairgarden/delivery/lib/preferences'
 import { paperDigestsOf } from '@fairgarden/delivery/lib/settings'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { Note, Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
@@ -34,8 +34,8 @@ export default async function PersonPage({ params, searchParams }: Props) {
   if (account !== sub) after(() => wereOpened(tenant, account, sub))
 
   const kept = await choicesOf(tenant, account)
-  const [writers, paper, brand, names, somebody, { said }] = await Promise.all([
-    writersTo(tenant, account, kept),
+  const [heard, paper, brand, names, somebody, { said }] = await Promise.all([
+    heardBy(tenant, account, kept),
     paperDigestsOf(tenant),
     brandOf(site, place),
     namesOf(tenant, kept.changedBy ? [kept.changedBy] : []),
@@ -74,7 +74,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
           )}{' '}
           <LocalePreferencesPeople.Seen />
         </Note>
-        <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} writers={writers} named={brand?.name ?? tenant} paper={paper} save={saveTheirs.bind(null, place, account)} />
+        <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} heard={heard} named={brand?.name ?? tenant} paper={paper} save={saveTheirs.bind(null, place, account)} />
       </Section>
     </Page>
   )

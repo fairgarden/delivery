@@ -165,6 +165,69 @@ describe('what is due', () => {
     await through()
   })
 
+  it('is not a preview’s to send, nor a preview’s the site’s, though they have one database', async () => {
+    const preview = { VERCEL_ENV: 'preview', VERCEL_URL: 'delivery-abc.vercel.app' }
+    const mocked = async () => (await service.mailbox()).map(({ subject }) => subject)
+    await database.pool.query('truncate delivery_mock_messages')
+    // The provider is away, so that both of the site's wait.
+    answer = says(500, 'application_error')
+    const { id } = await send({ subject: 'From the site' })
+    await later()
+    answer = GOES
+    try {
+      await through(preview)
+      await service.work(TENANT)
+      expect([await mocked(), got]).toEqual([[], []])
+      const { id: other } = await send({ subject: 'From the preview' })
+      expect([await mocked(), got]).toEqual([['From the preview'], []])
+      expect(await service.delivery(TENANT, other)).toMatchObject({ preview: true, phase: 'Sent' })
+      await database.pool.query("update delivery_attempts set phase = 'Waiting', next_try_at = now() where delivery_id = $1", [other])
+      await through({ VERCEL_ENV: undefined, VERCEL_URL: undefined })
+      expect(await service.work(TENANT)).toBe(1)
+      expect(got).toHaveLength(1)
+      expect(await service.delivery(TENANT, id)).toMatchObject({ preview: false, phase: 'Sent' })
+      expect(await attemptOf(other)).toMatchObject({ phase: 'Waiting' })
+    } finally {
+      await through({ VERCEL_ENV: undefined, VERCEL_URL: undefined })
+    }
+  })
+
+  it('of the site is not held up by a preview, nor taken for what that was given', async () => {
+    const onPreview = () => through({ VERCEL_ENV: 'preview', VERCEL_URL: 'delivery-abc.vercel.app' })
+    const onSite = () => through({ VERCEL_ENV: undefined, VERCEL_URL: undefined })
+    try {
+      await onPreview()
+      // Its id service is away, and it is at work still.
+      world.idAnswers = 503
+      const first = await send({ idempotencyKey: 'dues' })
+      const printed = await (await service.takeRequest(await world.signed('POST', 'deliveries', { spec: { recipient: { account: 'rosa' }, ...letter, method: 'InPerson' } }), segment)).json()
+      world.idAnswers = undefined
+      expect(await service.gates.takeTurn()).toBe(true)
+      expect(await attemptOf(first.id)).toMatchObject({ phase: 'Waiting' })
+      expect(await gates()).toMatchObject([{ name: `preview contacts ${TENANT}` }])
+
+      await onSite()
+      const { id, status } = await send({ idempotencyKey: 'dues' })
+      expect(id).not.toBe(first.id)
+      expect(status).toMatchObject({ phase: 'Sent' })
+      await mailing(2)
+      expect(await service.work(TENANT)).toBe(2)
+      expect(got).toHaveLength(3)
+
+      // A letter of its own is for nobody at the site to take anywhere.
+      await onPreview()
+      await later()
+      await database.pool.query("update delivery_gates set held_until = null where name like 'queue%'")
+      await service.work(TENANT)
+      expect((await service.toDo(TENANT)).toHandOver.map((one) => one.id)).toEqual([printed.metadata.name])
+      await onSite()
+      expect((await service.toDo(TENANT)).toHandOver).toEqual([])
+    } finally {
+      world.idAnswers = undefined
+      await through({ VERCEL_ENV: undefined, VERCEL_URL: undefined })
+    }
+  })
+
   it('goes once, where the database is away just as that is to be written down', async () => {
     answer = async () => {
       await database.pool.query('alter table delivery_events rename to delivery_events_away')

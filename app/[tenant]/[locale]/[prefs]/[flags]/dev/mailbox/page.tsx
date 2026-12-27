@@ -4,6 +4,7 @@ import { Button } from '@fairgarden/design/actions/button'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { mockMailbox, providerAt } from '@fairgarden/delivery/lib/email'
 import { countHeld } from '@fairgarden/delivery/lib/preferences'
+import { mayShowMailbox } from '@fairgarden/delivery/lib/preview'
 import { letterPolicy } from '@fairgarden/delivery/lib/shown'
 import { siteOf } from '@fairgarden/delivery/lib/site-request'
 import { Empty } from '@fairgarden/delivery/lib/ui/Empty'
@@ -19,12 +20,22 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * Email that went no further than here, whole, for whoever works on this: the
  * link that signs somebody in is in one, and they are not signed in yet, so
- * nobody has to be. There is no such page wherever email is sent.
+ * nobody has to be. There is no such page wherever email is sent, and nothing on
+ * it where a preview is open to everybody.
  */
 export default async function MailboxPage({ params }: PageProps) {
   const { tenant, locale } = await params
   const site = await siteOf(tenant)
   if (providerAt(site) !== 'mock') notFound()
+  if (!(await mayShowMailbox())) {
+    return (
+      <Page title={<Locale.Mailbox />} lede={<Locale.MailboxOpen />}>
+        <p>
+          <Locale.MailboxOpenHow />
+        </p>
+      </Page>
+    )
+  }
   const [messages, held] = await Promise.all([mockMailbox(site), countHeld(site.tenant)])
   const mailbox = await Locale.Mailbox.text()
   return (

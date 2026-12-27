@@ -211,7 +211,6 @@ export const openApiFor = ({ url, issuer }: Pick<Site, 'url' | 'issuer'>) => {
           reason: { enum: REASONS.filter((reason) => reason !== 'Unwanted'), description: 'Why it did not arrive.' },
           sentOn: { type: 'string', format: 'date' },
           receivedOn: { type: 'string', format: 'date' },
-          trackingNumber: { type: 'string', description: 'Certified Mail’s number.' },
           openedAt: { type: 'string', format: 'date-time', description: 'When it was opened first, roughly, with `spec.trackOpens`. Not of news.' },
           mailing: { type: 'string', description: 'The mailing it is one of.' },
         }),

@@ -6,7 +6,7 @@ import { Link } from '@fairgarden/delivery/lib/link'
 import { stopsWhat } from '@fairgarden/delivery/lib/preferences'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { siteOf } from '@fairgarden/delivery/lib/site-request'
-import { Page, Stack } from '@fairgarden/delivery/lib/ui/Page'
+import { Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
 import type { PageProps } from '@fairgarden/delivery/lib/viewer'
 import { LocalePreferences } from '../../_locales'
 import { stopIt } from '../../actions'
@@ -39,13 +39,29 @@ export default async function StopPage({ params, searchParams }: Props) {
   return (
     <Page title={stops.what === 'all' ? <LocalePreferences.StopAll /> : <LocalePreferences.StopGroup name={name} />} lede={stops.what === 'all' ? <LocalePreferences.StopAllNote /> : <LocalePreferences.StopGroupNote />}>
       <Stack row>
-        <form action={stopIt.bind(null, { tenant, locale }, attempt)}>
+        <form action={stopIt.bind(null, { tenant, locale }, attempt, null)}>
           <Button type="submit" variant="solid" size="lg">
             <LocalePreferences.Stop />
           </Button>
         </form>
         {change}
       </Stack>
+      {stops.what === 'group' && stops.topics.length > 0 ? (
+        <Section title={<LocalePreferences.StopTopics />}>
+          <p>
+            <LocalePreferences.StopTopicsNote />
+          </p>
+          <Stack row>
+            {stops.topics.map((topic) => (
+              <form key={topic} action={stopIt.bind(null, { tenant, locale }, attempt, topic)}>
+                <Button type="submit">
+                  <LocalePreferences.StopTopic topic={topic} />
+                </Button>
+              </form>
+            ))}
+          </Stack>
+        </Section>
+      ) : null}
     </Page>
   )
 }

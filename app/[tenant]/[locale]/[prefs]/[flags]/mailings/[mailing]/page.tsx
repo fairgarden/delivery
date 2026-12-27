@@ -6,6 +6,7 @@ import { Link as TextLink } from '@fairgarden/design/actions/link'
 import { Alert } from '@fairgarden/design/feedback/alert'
 import { RecordHeaderFact } from '@fairgarden/design/page/record-header'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
+import { isPreview } from '@fairgarden/delivery/lib/config'
 import { href } from '@fairgarden/delivery/lib/href'
 import { findMailing } from '@fairgarden/delivery/lib/mailings'
 import { letterPolicy } from '@fairgarden/delivery/lib/shown'
@@ -64,6 +65,11 @@ export default async function MailingPage({ params, searchParams }: Props) {
         </>
       }
     >
+      {mailing.preview && !isPreview() ? (
+        <Alert status="warning" statusLabel={<Locale.StatusWarning />} title={<Locale.FromPreview />}>
+          <Locale.FromPreviewNote />
+        </Alert>
+      ) : null}
       {notice ? (
         <Alert status={notice.status} statusLabel={notice.status === 'success' ? <Locale.StatusSuccess /> : <Locale.StatusWarning />} title={notice.title}>
           {notice.note}

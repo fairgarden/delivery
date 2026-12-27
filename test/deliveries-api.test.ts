@@ -168,7 +168,9 @@ describe('a letter', () => {
     await expect(service.mailed(TENANT, metadata.name, 'secretary', { on: '2027-01-04', tracking: null })).rejects.toThrow('not waiting')
     await service.received(TENANT, metadata.name, 'secretary', { on: '2027-01-08', who: 'R. Ortiz' })
     const now = await (await service.describeRequest(await world.signed('GET', `deliveries/${metadata.name}`), segment, metadata.name)).json()
-    expect(now.status).toEqual({ phase: 'Delivered', method: 'CertifiedMail', sentOn: '2027-01-04', receivedOn: '2027-01-08', trackingNumber: '70200000000000000000' })
+    expect(now.status).toEqual({ phase: 'Delivered', method: 'CertifiedMail', sentOn: '2027-01-04', receivedOn: '2027-01-08' })
+    // Whoever has that number is told by the post office which town it went to.
+    expect((await service.findDelivery(TENANT, metadata.name))!.attempts[0].tracking).toBe('70200000000000000000')
     const { events } = (await service.findDelivery(TENANT, metadata.name))!
     expect(events.map(({ act }) => act)).toEqual(['received', 'envelope', 'printed', 'sent', 'delivered'])
   })
