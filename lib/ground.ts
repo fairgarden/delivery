@@ -1,9 +1,9 @@
 /**
  * What every page is on: what tells this app from the others on its site.
- * Paper is what is left once each of the others has the color for what it is
- * about, and is what most of this comes to.
+ * It is about people, and where they are, as the id service is, and is on
+ * the same rose: with a dark red ink, where that has grey.
  *
  * The layout and the bar each lay the ground down again, so each is told.
  */
-export const GROUND = 'paper'
-export const SCALES = { primary: 'olive', secondary: 'green' } as const
+export const GROUND = 'rose'
+export const SCALES = { primary: 'red', secondary: 'red' } as const

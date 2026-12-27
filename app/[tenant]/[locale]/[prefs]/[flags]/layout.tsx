@@ -15,6 +15,7 @@ import { countMailings } from '@fairgarden/delivery/lib/mailings'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { isAnyTogether } from '@fairgarden/delivery/lib/together'
 import { Frame } from '@fairgarden/delivery/lib/ui/Frame'
+import ink from '@fairgarden/delivery/lib/ui/ink.module.css'
 import { viewerOf } from '@fairgarden/delivery/lib/viewer'
 
 import { Locale, LocaleProvider } from './_locales'
@@ -64,7 +65,7 @@ export default indicators.layout(async ({ children, params, locale, prefs }) => 
   return (
     // The ground is on <html> too, for what is outside the body: the gutter
     // the scrollbar has to itself, and past the end of the page.
-    <LocaleProvider.Html locale={locale} data-theme={prefs.theme} data-ground={GROUND} data-scroll-behavior="smooth">
+    <LocaleProvider.Html className={ink.ink} locale={locale} data-theme={prefs.theme} data-ground={GROUND} data-scroll-behavior="smooth">
       <head>
         {/* Text is as large as the device is set to make it, Apple's included. */}
         <DocumentHead />

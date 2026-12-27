@@ -1,0 +1,7 @@
+/*
+ * Small words, in a red between the ink and what the scale has for them: in
+ * that one they would look like something gone wrong, which is said in it.
+ */
+.ink [data-ground='rose'] {
+  --primary11: color-mix(in oklab, var(--red11), var(--red12));
+}
