@@ -1,0 +1,20 @@
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-px-2-5);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-px-5);
+  padding-block: var(--size-px-2-5) var(--size-px-3);
+}
+
+/* Short answers, as many in a line as there is room for. */
+.beside {
+  display: flex;
+  flex-flow: row wrap;
+  /* Each is as tall as a finger needs: under one another they want no more between them. */
+  gap: 0 var(--size-px-5);
+}

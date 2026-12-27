@@ -1,0 +1,70 @@
+# Addresses
+
+What an organization's email is from, and where an answer goes, is one setting,
+`FG_DELIVERY_EMAIL_ADDRESS`. There are three ways to have it, and which one is a
+matter of what the organization has.
+
+| | Set it to | Somebody gets it from |
+| --- | --- | --- |
+| [One address](#one-address) | `team@11th.garden` | "Membership Committee" `<team@11th.garden>` |
+| [One for each app](#an-address-for-each-app) | `{app}@11th.garden` | "Membership Committee" `<members@11th.garden>` |
+| [A domain for each app](#a-domain-for-each-app) | `{mailbox}@{app}.11th.garden` | "Membership Committee" `<reminders@members.11th.garden>` |
+
+An app never knows which it is, so an organization can go from one to another
+without changing any. Mail to the old addresses has to go on coming in for as
+long as people have them.
+
+`{tenant}` stands for a site's hostname, where one deployment serves many:
+`{app}@{tenant}`.
+
+## Somebody reads every one
+
+People answer what they are sent, so there is no address here that says not to.
+One that does, as `no-reply@` is, is refused, and no email is sent until there is
+an address. Pick one that somebody opens, or [have the answers brought
+here](/overview/incoming).
+
+## One address
+
+It takes one inbox, and nothing else. The name before the address says who is
+writing.
+
+An answer finds its way back by what it answers. A new message goes by the name
+it is written to: somebody who has *Membership Committee* in their contacts writes
+to the app that uses that name. Where two apps use it, or there is no name, it is
+for whoever looks after deliveries.
+
+## An address for each app
+
+It takes a domain whose mail can all go to one place. `members@` is the members
+app's, by its name. The id service's is `account@`.
+
+Mail to an address that is no app's, such as `treasurer@`, is for whoever looks
+after deliveries, who can pass it on.
+
+## A domain for each app
+
+It takes DNS records for each of those domains. Each app has as many addresses
+there as it likes, by `from.mailbox`, or `mail@` when it names none. Mail servers
+judge each domain by what it sends, so reminders that people mark as junk do not
+keep a sign-in code from arriving.
+
+`{mailbox}@{app}.{tenant}` works too, except where one site's domain is under
+another's: nothing tells `members.11th.garden`, the app of one, from a site of
+that name.
+
+## This service's own
+
+[Digests](/overview/digests) are from this service: `delivery@11th.garden`, or
+`digest@delivery.11th.garden` where each app has a domain, which then needs records
+too. An answer to one is for whoever looks after deliveries.
+
+## Which delivery an answer is for
+
+Where mail comes in here, an answer goes to the same address with the delivery
+after a plus sign: `members+3f9c…@11th.garden`. Every mail program and provider
+brings that back as it was. One that comes back without it is known by the email
+it says it answers.
+
+If an inbox elsewhere passes its mail on to this service, that inbox has to take
+addresses with a plus sign. Gmail and Outlook do.

@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest'
+import { asKept, groupKey, nextDigest, oftenFrom, planFor, UNTOLD, type Choices, type Item } from '../lib/often.ts'
+
+const at = (iso: string) => new Date(iso)
+const short = { title: 'Spring planting', summary: 'Bring gloves.', url: 'https://garden.example/planting' }
+const item = (more: Partial<Item> = {}): Item => ({ category: 'CanWait', fromName: null, inShort: short, readBy: null, expiresAt: null, censored: false, ...more })
+const choices = (more: Partial<Choices> = {}): Choices => ({ ...UNTOLD, ...more })
+/** A Wednesday. */
+const now = at('2027-01-13T10:00:00Z')
+const plan = (what: Item, who: Choices, paper = false) => planFor(what, who, { now, paper })
+
+describe('when a digest goes', () => {
+  it.each([
+    ['Weekly', '2027-01-13T10:00:00Z', '2027-01-18T13:00:00.000Z'],
+    // On the day: before its hour that day's, and from then on the next.
+    ['Weekly', '2027-01-18T12:59:59Z', '2027-01-18T13:00:00.000Z'],
+    ['Weekly', '2027-01-18T13:00:00Z', '2027-01-25T13:00:00.000Z'],
+    ['Weekly', '2027-12-31T00:00:00Z', '2028-01-03T13:00:00.000Z'],
+    ['Monthly', '2027-01-13T10:00:00Z', '2027-02-01T13:00:00.000Z'],
+    ['Monthly', '2027-02-01T13:00:00Z', '2027-03-01T13:00:00.000Z'],
+    // A month whose first Monday is its seventh.
+    ['Monthly', '2027-05-15T00:00:00Z', '2027-06-07T13:00:00.000Z'],
+  ] as const)('%s, after %s', (often, after, next) => expect(nextDigest(often, at(after)).toISOString()).toBe(next))
+
+  it('is a Monday, in the first week for a monthly one, whenever it is asked', () => {
+    for (let day = 0; day < 800; day += 1) {
+      const after = new Date(now.getTime() + day * 86_400_000 + day * 977_000)
+      const [week, month] = [nextDigest('Weekly', after), nextDigest('Monthly', after)]
+      expect([week.getUTCDay(), month.getUTCDay()]).toEqual([1, 1])
+      expect(month.getUTCDate()).toBeLessThanOrEqual(7)
+      expect(week.getTime()).toBeGreaterThan(after.getTime())
+      expect(week.getTime() - after.getTime()).toBeLessThanOrEqual(7 * 86_400_000)
+      expect(month.getTime() - after.getTime()).toBeLessThanOrEqual(35 * 86_400_000)
+    }
+  })
+})
+
+describe('who is writing', () => {
+  it('is the same however an app spaces it', () => expect(groupKey('  Garden\u00a0 Committee ')).toBe(groupKey('garden committee')))
+  it('goes by the choice for them, or else by the one for all', () => {
+    const who = choices({ often: 'Monthly', groups: [{ name: 'Garden Committee', often: 'AsItComes' }, { name: '', often: 'Never' }] })
+    expect([oftenFrom(who, 'garden committee'), oftenFrom(who, 'Treasurer'), oftenFrom(who, null)]).toEqual(['AsItComes', 'Monthly', 'Never'])
+  })
+})
+
+describe('what becomes of something', () => {
+  it('is that a code goes now, whatever anybody chose', () => {
+    expect(plan(item({ category: 'AtOnce' }), choices({ often: 'Never' }))).toEqual({ go: 'now' })
+    expect(plan(item({ category: 'AtOnce' }), choices({ method: 'Mail' }), true)).toEqual({ go: 'now' })
+    expect(plan(item({ category: 'Digest' }), choices({ often: 'Never' }))).toEqual({ go: 'now' })
+  })
+
+  it('is what they chose, for news', () => {
+    expect(plan(item(), UNTOLD)).toEqual({ go: 'in-digest', at: at('2027-01-18T13:00:00Z') })
+    expect(plan(item(), choices({ often: 'Monthly' }))).toEqual({ go: 'in-digest', at: at('2027-02-01T13:00:00Z') })
+    expect(plan(item(), choices({ often: 'AsItComes' }))).toEqual({ go: 'now' })
+    expect(plan(item(), choices({ often: 'Never' }))).toEqual({ go: 'nowhere' })
+    expect(plan(item({ fromName: 'Party Committee' }), choices({ groups: [{ name: 'Party Committee', often: 'Never' }] }))).toEqual({ go: 'nowhere' })
+    // The other way around too: nothing but what one group has to say.
+    expect(plan(item({ fromName: 'Party Committee' }), choices({ often: 'Never', groups: [{ name: 'Party Committee', often: 'Weekly' }] }))).toMatchObject({ go: 'in-digest' })
+  })
+
+  it('is nothing, for news that is over before the digest', () => {
+    expect(plan(item({ expiresAt: at('2027-01-16T00:00:00Z') }), UNTOLD)).toEqual({ go: 'nowhere' })
+    expect(plan(item({ expiresAt: at('2027-01-19T00:00:00Z') }), UNTOLD)).toMatchObject({ go: 'in-digest' })
+  })
+
+  it('is that what every member is to have always goes', () => {
+    const required = item({ category: 'Required', readBy: at('2027-01-20T00:00:00Z') })
+    expect(plan(required, UNTOLD)).toEqual({ go: 'in-digest', at: at('2027-01-18T13:00:00Z') })
+    expect(plan(required, choices({ often: 'Monthly' }))).toEqual({ go: 'now' })
+    expect(plan(required, choices({ often: 'Never' }))).toEqual({ go: 'now' })
+    expect(plan(item({ category: 'Required' }), UNTOLD)).toEqual({ go: 'now' })
+    expect(plan(item({ category: 'Required', inShort: null, readBy: at('2027-06-01T00:00:00Z') }), UNTOLD)).toEqual({ go: 'now' })
+    // From somebody they would rather not hear from: with the rest, and not left out.
+    expect(plan({ ...required, fromName: 'Board' }, choices({ groups: [{ name: 'Board', often: 'Never' }] }))).toMatchObject({ go: 'in-digest' })
+    expect(plan({ ...required, expiresAt: at('2027-01-17T00:00:00Z') }, UNTOLD)).toEqual({ go: 'now' })
+  })
+
+  it('is on paper, for whoever has that, and in time for the post', () => {
+    const who = asKept(choices({ method: 'Mail' }))
+    expect(plan(item({ category: 'Required', readBy: at('2027-02-03T00:00:00Z') }), who, true)).toEqual({ go: 'on-paper' })
+    expect(plan(item({ category: 'Required', readBy: at('2027-02-10T00:00:00Z') }), who, true)).toEqual({ go: 'in-digest', at: at('2027-02-01T13:00:00Z') })
+    expect(plan(item({ category: 'Required' }), who, true)).toEqual({ go: 'on-paper' })
+    // Never one with a way in: it goes where it was meant to.
+    expect(plan(item({ category: 'Required', censored: true }), who, true)).toEqual({ go: 'now' })
+    // The organization does not do that any more.
+    expect(plan(item({ category: 'Required' }), who, false)).toEqual({ go: 'now' })
+  })
+})
+
+it('is once a month on paper, whatever else was picked, or not at all', () => {
+  const groups = [{ name: 'Board', often: 'AsItComes' as const }, { name: 'Party Committee', often: 'Never' as const }]
+  for (const often of ['AsItComes', 'Weekly', 'Monthly'] as const)
+    expect(asKept({ often, method: 'Mail', groups })).toEqual({ often: 'Monthly', method: 'Mail', groups: [{ name: 'Board', often: 'Monthly' }, { name: 'Party Committee', often: 'Never' }] })
+  expect(asKept({ often: 'Never', method: 'Mail', groups: [] }).often).toBe('Never')
+  expect(asKept({ often: 'AsItComes', method: 'Email', groups })).toEqual({ often: 'AsItComes', method: 'Email', groups })
+})

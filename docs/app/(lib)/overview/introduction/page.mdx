@@ -1,0 +1,54 @@
+# What it does
+
+An app has something for somebody. This service gets it to them, and keeps what
+became of it.
+
+1. An app asks for a [`Delivery`](/overview/sending): whose account it is for, how
+   it is to go, and what it says.
+2. This service asks [the id service](/overview/id) where that person gets their
+   mail. The app is never told.
+3. An email goes out at once, or [as soon as it can](/overview/queue). A letter
+   waits for [somebody to print and mail it](/overview/paper). News waits for
+   [the day that person hears from the organization](/overview/digests).
+4. What becomes of it is written down: it arrived, it bounced, it came back. The
+   app can ask.
+5. What they [write back](/overview/incoming) is given to the app that wrote.
+
+Nobody is asked whether an organization may write to them. It writes to its
+members, about being a member. What it is told is where to write, and nothing
+else about them. They do say [how often](/overview/digests) they get what can wait.
+
+## Who looks after it
+
+The organization's policies say: its secretary, or a delivery committee. It is
+the same question every app asks, of who administers it. Where the policies say
+nothing, an officer does.
+
+## The shape
+
+```
+apps/delivery/
+  app/        the pages, sign-in routes, and the API (app/api)
+  lib/        deliveries, email, mail that comes in, letters, sign-in
+  drizzle/    database migrations, forward and back
+  test/       unit tests (vitest)
+  e2e/        browser tests (Playwright)
+```
+
+| In `lib` | |
+| --- | --- |
+| `api.ts`, `deliveries-api.ts` | What an app may ask for, and answering it |
+| `services.ts` | Which apps there are, and how each proves which it is |
+| `deliveries.ts` | One delivery, from being asked for until it has arrived |
+| `queue.ts`, `gates.ts` | Sending what is due, how fast, and what to do when it does not go |
+| `often.ts`, `preferences.ts` | How often somebody likes to hear from the organization, and what that makes of each thing |
+| `digests.ts`, `digest-email.tsx`, `digest-html.ts` | Putting what waited together, and drawing it |
+| `at-its-foot.ts`, `unsubscribe.ts` | How to get news less often, or not at all, from the email itself |
+| `together.ts` | Campaigns and tags |
+| `mailings.ts`, `fill.ts`, `opens.ts` | One letter to many people, what is each one's own in it, and whether it was opened |
+| `censor.ts` | Blacking out what lets somebody in |
+| `contacts.ts` | Asking the id service where somebody is |
+| `address-pattern.ts`, `addresses.ts` | What email is from, and whose an address is |
+| `email.ts`, `provider-events.ts` | Sending it, and hearing what became of it |
+| `incoming.ts`, `handoff.ts`, `smtp.ts` | Mail that comes in, and giving it to an app |
+| `envelope.ts`, `shown.ts` | What is printed, and showing what somebody else wrote |

@@ -1,0 +1,36 @@
+# Testing
+
+```bash
+pnpm test                               # unit tests (vitest)
+pnpm exec playwright install chromium   # once
+pnpm test:e2e                           # browser tests (Playwright)
+```
+
+Nothing outside this repository is needed, not even the id service.
+
+The unit tests use a Postgres in memory. A mail server, Resend, and Amazon SES with
+its bucket each have a stand-in that speaks as it does, so an email goes out, is
+answered, and finds its app. Each says no in every way it can, too, and a test moves
+the queue's times back rather than wait for them.
+
+That Postgres has one session, so nobody in it ever waits for anybody else. To see that
+the queue's locks do as they should, give the tests a server, where each file has a
+database of its own that is gone again afterwards:
+
+```bash
+FG_DELIVERY_TEST_DATABASE_URL=postgres://postgres:postgres@localhost/postgres pnpm test
+```
+
+The browser tests run a production build with `e2e/mock-id.ts`, which stands in for
+the id service and for an app beside it. Email goes into the mailbox at
+`/dev/mailbox`, and comes in as a mail server hands it over.
+
+## The mailbox
+
+On a computer this is being worked on, no email goes any further than `/dev/mailbox`,
+which has each one whole and asks nobody to sign in. A button there sends
+[digests](/overview/digests) without waiting for Monday. There is no such page
+wherever email is sent, but for a demo with `FG_DELIVERY_MOCK_EMAIL`.
+
+`pnpm dev` is such a computer. A production build is one only with a `FG_DELIVERY_URL` at
+`localhost`: that a request says it came there is not enough.

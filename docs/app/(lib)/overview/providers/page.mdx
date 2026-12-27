@@ -1,0 +1,88 @@
+# Setting up email
+
+Choose what [the addresses](/overview/addresses) look like, what sends email, and
+what brings the answers. *Settings* shows how each is set.
+
+| | Sends with | Brings answers with |
+| --- | --- | --- |
+| [Resend](#resend) | `RESEND_API_KEY` | `FG_DELIVERY_INBOUND=resend` |
+| [Amazon SES](#amazon-ses) | `FG_DELIVERY_SES_REGION` | `FG_DELIVERY_INBOUND=ses` |
+| [A mail server](#a-mail-server) | `FG_DELIVERY_SMTP_URL` | `FG_DELIVERY_INBOUND=smtp` |
+
+The two need not be the same: one can send through SES and take mail in from a
+mail server. Where more than one can send, a mail server is used first, and then
+SES.
+
+Two deployments, each for one site with `FG_TENANT`, need a Resend account or a bucket
+each for what comes in. Each takes whatever it finds there as its own site's, so with one
+for both, people at one organization could read the other's mail.
+
+## Resend
+
+1. Add the domain there, or each app's domain and `delivery`'s, and the DNS records
+   it shows.
+   Vercel's integration sets `RESEND_API_KEY`.
+2. Add a webhook to `/api/webhooks/resend`, for `email.delivered`,
+   `email.bounced`, `email.complained`, `email.failed`, and `email.suppressed`.
+   Its signing secret is `FG_DELIVERY_RESEND_WEBHOOK_SECRET`.
+3. To take answers in, turn on receiving for the domain, add its MX record, send
+   the webhook `email.received` as well, and set `FG_DELIVERY_INBOUND=resend`.
+
+If the domain already has an inbox somewhere, leave its MX record alone: only one
+of the two would get the mail. Turn on receiving for a subdomain, such as
+`inbound.11th.garden`, and have the inbox forward to any address there. This is the
+least there is to do for an organization with [one
+address](/overview/addresses#one-address).
+
+## Amazon SES
+
+Sending goes through SES. What comes in goes to a bucket first, so that nothing is
+lost while this service is down.
+
+1. Verify the domain. That covers sending from every domain under it.
+2. Make a configuration set that says on an SNS topic what became of each email,
+   and subscribe `https://<site>/api/webhooks/ses` to the topic. The subscription
+   confirms itself. Set `FG_DELIVERY_SES_CONFIGURATION_SET` and
+   `FG_DELIVERY_SES_TOPIC_ARN`.
+3. To take answers in, point the domain's MX record at SES, and add a receipt rule
+   that puts mail in an S3 bucket and says so on a topic. Set
+   `FG_DELIVERY_SES_INBOUND_BUCKET`.
+
+The rule has to match every address at the domain, since answers have a plus sign
+in theirs: `11th.garden`, or `.11th.garden` for the apps' own domains, each of
+which needs an MX record too. Turn on spam and virus scanning in the rule: what SES
+finds decides what an app is given.
+
+The keys need `ses:SendEmail`, and `s3:GetObject` and `s3:ListBucket` for that
+bucket. This service never deletes from it, so give the bucket a lifecycle rule of
+its own. Messages that SES encrypts itself, with a KMS key, cannot be read here;
+the bucket's own encryption is fine.
+
+## A mail server
+
+Sending takes an address and a password: `smtps://user:password@smtp.example.org`.
+
+Nothing says that an email arrived, only that it came back: a bounce comes to the
+delivery's own address, and is taken as what became of it. That needs mail to come
+in here.
+
+`pnpm mail listen` takes mail in, on port 2525. It runs beside the site, on the
+same database and storage, somewhere that keeps a program running, which Vercel
+does not. Put a mail server in front of it, the one the MX record names, and have
+that hand over what is for these addresses:
+
+```
+# Postfix, in /etc/postfix/transport
+11th.garden    smtp:[delivery.internal]:2525
+```
+
+It has no password and no encryption, so only that server may reach it. Turning
+away junk, looking for viruses, and checking who a message is from are that
+server's to do. This one reads what it found in the headers it adds:
+`X-Spam-Flag`, `X-Virus-Status`, and `Authentication-Results`.
+
+## Then
+
+Have [something call it every few minutes](/overview/queue#the-schedule), and say
+[how many a second](/overview/queue#how-fast) it may send. Leave click tracking off
+at the provider: [links are the app's](/overview/mailings#links).

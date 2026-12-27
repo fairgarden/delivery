@@ -1,0 +1,85 @@
+# The queue
+
+Whatever an app is told was taken is in Postgres, and goes out from there. No
+process has to remember any of it: one that stops in the middle loses nothing, and
+what it had taken is taken again three minutes later.
+
+1. An app asks. It is written down first, and then the app is answered.
+2. What is for one person is sent while the app waits, unless it is news: that goes right
+   after, as how long it took would say how they like to get it.
+3. [A schedule](#the-schedule) looks for whatever is due, every few minutes: what did
+   not go, and what is for many. So does anybody who sends something or opens a page.
+
+One works through it at a time, for three minutes at most, eight emails at once. What
+is left is there for the next.
+
+News for somebody's digest is not in the queue yet. It is held, with the day it is due,
+and the same schedule puts each person's together on that day. What it makes is an email
+or a letter like any other, and goes from there.
+
+## The schedule
+
+Something has to call `/api/webhooks/due` every few minutes. One call is for every
+site a deployment serves. It is told nothing, and can do no harm. Which address it calls
+makes no difference to what is sent: links in it go to each site's own domain, or, on a
+preview, to the preview.
+
+On Vercel, `vercel.json` has it done every 15 minutes, by
+[Schedules](https://vercel.com/docs/schedules), which are in beta. That is as often
+as the Hobby plan allows. On Pro, make it every 5:
+
+```json
+{ "schedules": { "deliveries-due": { "schedule": "*/5 * * * *", "path": "/api/webhooks/due" } } }
+```
+
+In a monolith that is in the monolith's own `vercel.json`, with the mount before the
+path: `/delivery/api/webhooks/due`.
+
+Anywhere else, use whatever runs things on time there:
+
+```
+* * * * * curl -fsS -X POST https://delivery.11th.garden/api/webhooks/due
+```
+
+## How fast
+
+`FG_DELIVERY_EMAIL_RATE` is how many go out in a second, all told: 5, when it is not
+set. At that rate three minutes is 900 emails.
+
+| | Takes |
+| --- | --- |
+| Resend | [10 a second](https://resend.com/docs/api-reference/rate-limit), for the whole account |
+| Amazon SES | [1 a second and 200 a day](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html) for a new account, until Amazon is asked for more |
+| A mail server | What whoever runs it says |
+
+Some plans have a limit for the day, too: Resend's free one is
+[100](https://resend.com/docs/knowledge-base/account-quotas-and-limits). A mailing to
+more people than that uses it up, and until the next day nothing goes, sign-in codes
+included. Have a plan with room for both before sending a long one.
+
+## When one does not go
+
+| What is wrong | |
+| --- | --- |
+| The email, or its address | It fails at once, and is for somebody to look at. |
+| No answer, or a file with it that cannot be read | It is tried again after 5 seconds, 1 minute, 5 minutes, half an hour, and so on for three days. Then it fails. |
+| Too many at once | Everything waits a moment. |
+| The plan's limit for the day or month, a key that is turned away, or a domain that is not verified | Everything it is so of waits, for as long as it takes, and is asked after every few minutes. No email is given up on for it. |
+| The id service does not answer | As for no answer, for that site alone. |
+
+While email is held up, _To do_ says so, and why, and how many wait. After its
+`expiresAt` one is not sent, whatever it waited for, and a letter is not to be printed or
+mailed: give one to anything that is of no use late. A letter that was mailed before
+anybody wrote that down here can still be marked as mailed.
+
+A deployment for one site, with `FG_TENANT`, sends what is for that site alone. Anything
+else waits as it is. Give each deployment
+[a database of its own](/overview/database#one-for-each-deployment) all the same.
+
+## Twice
+
+An email is sent once, but for one case. If this service stops after a provider has
+taken an email and before that is written down, or the database is away for a minute just
+then, it goes again. Resend knows it for
+the same one, and sends it once. Amazon SES and mail servers do not, and that person
+gets it twice.

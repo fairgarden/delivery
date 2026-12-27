@@ -1,0 +1,54 @@
+# Database
+
+Drizzle, over `pg`, the same as the other services: any Postgres, tables prefixed
+`delivery_`, and an embedded PGlite in `.data/delivery` (port 54340) when there is
+no database URL.
+
+```bash
+pnpm db:generate --name add-thing
+pnpm db:migrate
+pnpm db:rollback [--steps N | --to TAG]
+pnpm db:status
+```
+
+Each migration's rollback is the hand-written `<tag>.down.sql` beside it. A real
+database is migrated by the build that deploys it, or by hand with
+`pnpm db:migrate`, never at start-up.
+
+## One for each deployment
+
+One deployment can serve many sites from one database. Two deployments need one each:
+whatever is in a database is encrypted with one `FG_DELIVERY_SECRET`, kept for one
+`FG_DELIVERY_RETENTION_DAYS`, and sent as fast as one account allows.
+
+## Tables
+
+| | |
+| --- | --- |
+| `deliveries` | What an app had for somebody, with anything secret blacked out |
+| `mailings` | What one letter to many people says; each of them has a delivery |
+| `attempts` | Each time one was sent, or somebody set out with it. Those still to go are [the queue](/overview/queue) |
+| `gates` | How fast each provider is sent to, and whether it is held up |
+| `events` | Everything done with each, and by whom |
+| `incoming` | Mail that came in, and which app has it |
+| `read_messages` | Every message that was read, so that none is twice |
+| `preferences` | How often each person likes to hear from the organization, and who wrote it down |
+| `settings` | The return address, and whether digests can be on paper |
+| `people` | Who has signed in, with their roles |
+| `client_keys` | The keys this service signs with, encrypted |
+| `replays` | Tokens that were used: each is good once |
+| `policy_decisions` | Who was let do what |
+
+## What an email says
+
+The HTML and the plain text are both kept in Postgres, so that something taken to be
+sent needs nothing else to go. HTML is compressed with gzip first, in a `bytea`
+column: a newsletter of 94 KB takes 11 KB. The code never sees that, as the column's
+type in `lib/schema.ts` does it both ways. The plain text is not, and can be read in
+the database.
+
+Postgres cannot open gzip. Rolling back the migration that began it leaves each email
+its plain text, and refuses while one with none is still to go.
+
+Files are kept in Vercel Blob or a bucket, by the delivery or the mailing each goes
+with.

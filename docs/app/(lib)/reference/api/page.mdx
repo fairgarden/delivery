@@ -1,0 +1,53 @@
+# API
+
+Kubernetes-style resources at `/api/v1alpha1`. The OpenAPI document is at
+`/api/openapi/v3`. An app [signs each request](/overview/sending#proving-which-app-it-is).
+An error is a `Status`, with a `code` and a `reason`.
+
+| | |
+| --- | --- |
+| `POST /deliveries` | [Send something](/overview/sending) |
+| `GET /deliveries/{name}` | What became of it |
+| `POST /mailings` | [Send the same to many people](/overview/mailings) |
+| `GET /mailings/{name}` | How many it has gone to, reached, and not |
+| `GET /mailings/{name}/deliveries` | What became of each, a hundred at a time |
+| `GET /incomingmessages` | What people wrote to this app, fifty at a time |
+| `GET /incomingmessages/{name}` | One of them, with [what it says](/overview/incoming#giving-it-to-an-app) |
+| `GET /incomingmessages/{name}/files/{place}` | What came with it |
+| `POST /policydeliveries` | Procedure saying that other documents are in force |
+| `POST /securityevents` | Members saying that somebody has to sign in again |
+| `POST /keyrotations` | Replace the keys it signs with, with `FG_OPERATOR_TOKEN` |
+
+Beside it, for what is no FairGarden service:
+
+| | |
+| --- | --- |
+| `POST /api/webhooks/resend` | [Resend](/overview/providers#resend), by its signing secret |
+| `POST /api/webhooks/ses` | [Amazon SES](/overview/providers#amazon-ses), over SNS, by Amazon's certificate |
+| `/api/webhooks/due` | A schedule, or anything at all, [every few minutes](/overview/queue#the-schedule) |
+| `POST /api/unsubscribe/{id}` | Mail programs, for [the button to get no more](/overview/digests#less-often-or-not-at-all) |
+| `GET /api/opened/{id}` | Mail programs, for [the dot in an email](/overview/mailings#whether-it-was-opened) |
+
+## What became of it
+
+| `status.phase` | |
+| --- | --- |
+| `Waiting` | For a person, or [in the queue](/overview/queue) |
+| `Sending` | On its way to the provider |
+| `Sent` | Out of the organization's hands |
+| `Delivered` | Something says that it arrived |
+| `Handled` | News, always: it is seen to [as each person likes](/overview/digests) |
+| `Failed` | It did not, by `status.reason` |
+| `Cancelled` | Somebody set it aside |
+
+| `status.reason` | |
+| --- | --- |
+| `NoAccount` | Nobody has that account |
+| `NoAddress` | They have no address for that way of going |
+| `NotReached` | It was tried for three days, and nothing answered |
+| `Refused` | The provider would not take it for that address |
+| `Bounced`, `Returned` | It came back |
+| `Complained` | They have it, and marked it as junk |
+| `NotFound` | Nobody was there to take it |
+| `Expired` | Its `expiresAt` passed first |
+| `Unreadable` | `FG_DELIVERY_SECRET` was changed before it was sent |

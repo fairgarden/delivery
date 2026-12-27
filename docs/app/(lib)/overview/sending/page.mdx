@@ -1,0 +1,116 @@
+# Sending something
+
+An app posts a `Delivery` to `/api/v1alpha1/deliveries`.
+
+```json
+{
+  "apiVersion": "delivery.fairgarden.org/v1alpha1",
+  "kind": "Delivery",
+  "spec": {
+    "recipient": { "account": "5f0c…" },
+    "method": "Email",
+    "from": { "name": "Membership Committee", "mailbox": "reminders" },
+    "subject": "Your dues for 2027",
+    "html": "<!doctype html>…",
+    "text": "Dear Rosa, …",
+    "idempotencyKey": "dues-2027-5f0c"
+  }
+}
+```
+
+The answer has its name, and `status.phase`: `Sent`, or `Waiting` for one that
+goes [as soon as it can](/overview/queue) or that a person has to take somewhere, or
+`Failed`, with a `reason`.
+
+News is not sent like this one. Give it a `category` and a digest version, and it goes
+[as often as each person likes](/overview/digests).
+
+The same to many people is [a `Mailing`](/overview/mailings).
+
+## The app's own words
+
+The app writes both the HTML and the plain text, and they are sent as they are.
+Nothing is put around them, and none is made from the other: the template and the
+design are the app's, and so is every link. An email has to have both. On paper the
+HTML is what is printed, by its own `@media print` where it has one.
+
+Two things are ever put at the end of an email, as it is sent, and in nothing that is
+kept: the dot that `trackOpens` asks for, which
+[says that it was opened](/overview/mailings#whether-it-was-opened), and under news,
+[how to get it less often](/overview/digests#less-often-or-not-at-all).
+
+## How it goes
+
+| `method` | |
+| --- | --- |
+| `Email` | Sent while the app waits, or right after, for news. |
+| `Mail` | Printed and mailed by whoever looks after deliveries. |
+| `CertifiedMail` | The same, with a receipt and a signature. |
+| `InPerson` | Printed, and put in their hands. |
+
+What does not arrive can be sent another way by whoever looks after deliveries.
+
+## Who is writing
+
+`from.name` is what people see: *Membership Committee*. `from.mailbox` is what
+it is about, in a word: `reminders`. The address itself is
+[the organization's to choose](/overview/addresses), and an app writes the same
+whichever it chose. There is no address that says not to answer: one that does
+is refused.
+
+## What belongs together
+
+`campaign` is what something is a part of, and `tags` are what kind of thing it is:
+
+```json
+{ "campaign": "Membership drive 2027", "tags": ["Reminder", "Dues"] }
+```
+
+Whoever looks after deliveries has everything with the same one on one page, under
+*Campaigns and tags*, with how much of it arrived. It does not matter which app sent
+it, nor whether it went to one person or to many. They are names in words, ten tags
+at most, and are in nothing that anybody is sent.
+
+## Secrets
+
+A code, or a link with a token in it, lets in whoever reads it. Name each one in
+`secrets`, exactly as it is:
+
+```json
+{
+  "subject": "Your code is 481516",
+  "html": "<p>Your code is <b>481516</b>.</p>",
+  "text": "Your code is 481516.",
+  "secrets": ["481516"]
+}
+```
+
+It goes out whole, and is blacked out in everything that is kept: the subject,
+the HTML, and the text, however HTML or a link writes it. One that is not found
+in the HTML, or in the text, is refused, and nothing is sent. Something with a
+secret in it goes the way it was asked to or not at all, so a code meant for an
+inbox is never printed.
+
+Give it an `expiresAt` as well. After that it is not sent, whatever kept it.
+
+## Files
+
+`files` are attached to an email, or printed with a letter: ten at most, and 15 MB
+together. On Vercel one request is 4.5 MB at most. They are kept as they are, so
+put nothing secret in one.
+
+## Proving which app it is
+
+Each request has a token, signed with the key the app signs in to the id service
+with, whose other half is at the app's `/auth/jwks`. The two share no secret.
+
+| | |
+| --- | --- |
+| Header | `typ` is `fg-delivery+jwt` |
+| `iss`, `aud` | The app's URL, and this service's, for this site |
+| `iat`, `exp`, `jti` | For two minutes at most, and once |
+| `digest` | The SHA-256 of the body, in base64url. For a `GET`, of what comes after `/api/v1alpha1/` |
+
+Which apps there are is the deployment's to say: those mounted beside this one,
+and any that `FG_DELIVERY_SERVICE_<NAME>_URL` names. An app sees what it sent, and
+nothing of any other's.

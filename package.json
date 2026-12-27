@@ -1,0 +1,218 @@
+{
+  "name": "@fairgarden/delivery",
+  "version": "0.1.0-alpha.0",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fairgarden/delivery.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "app",
+    "next.config.ts",
+    "localization.ts",
+    "proxy.ts",
+    "lib",
+    "drizzle",
+    "drizzle.config.ts"
+  ],
+  "scripts": {
+    "dev": "fg-dist policy use --minify && next dev -p 3050",
+    "build": "fg-dist policy use --minify && next build",
+    "check-env": "fg-dist env check --build",
+    "start": "next start",
+    "lint": "eslint",
+    "locales": "fg-locale types --source en",
+    "locales:check": "fg-locale types --source en --strict --check && fg-locale lint --source en --strict",
+    "canary": "fg-dist canary",
+    "release:check": "fg-dist release --check",
+    "db:status": "node lib/cli.ts db status",
+    "db:migrate": "node lib/cli.ts db migrate",
+    "db:rollback": "node lib/cli.ts db rollback",
+    "db:generate": "node lib/cli.ts db generate",
+    "db:studio": "drizzle-kit studio",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "keys": "node lib/cli.ts keys",
+    "mail": "node lib/cli.ts mail",
+    "changelog": "fg-dist changelog",
+    "dist": "fg-dist",
+    "next-version": "fg-dist next-version",
+    "migrate": "fg-dist migrate --build"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
+    "@fairgarden/distribution": "^0.1.0-alpha.13",
+    "@fairgarden/indicators": "^0.1.0-alpha.3",
+    "@fairgarden/localization": "^0.1.0-alpha.1",
+    "@fairgarden/monolith": "^0.1.0-alpha.0",
+    "@fairgarden/policy": "^0.1.0-alpha.6",
+    "@vercel/blob": "^2.9.0",
+    "aws4fetch": "^1.0.20",
+    "classnames": "^2.5.1",
+    "drizzle-orm": "^0.45.4",
+    "files-sdk": "^3.2.0",
+    "htmlparser2": "^10.1.0",
+    "jose": "^6.3.0",
+    "next": "^16.5.0",
+    "nodemailer": "^10.6.3",
+    "openid-client": "^6.9.1",
+    "pg": "^8.23.1",
+    "postal-mime": "^2.7.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-email": "^6.11.19",
+    "resend": "^6.42.0",
+    "smtp-server": "^3.13.4",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@fairgarden/design": "^0.1.0-alpha.10"
+  },
+  "devDependencies": {
+    "@fairgarden/design": "^0.1.0-alpha.10",
+    "@playwright/test": "^1.65.2",
+    "@react-aria/optimize-locales-plugin": "^2.1.1",
+    "@types/node": "^26.6.11",
+    "@types/oidc-provider": "^9.16.0",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/smtp-server": "^3.5.10",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "^16.5.0",
+    "eslint-config-prettier": "^10.1.9",
+    "oidc-provider": "^9.16.0",
+    "react-aria-components": "^1.23.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.6.0+sha512.3ef68f951cb111ac204b4a5a16f0b2ddf0da56a96e0413e81d855d9f0b55ef926714709028e1cd00c405c2c5fb7b9e8ec4dc46777c805d0373c2f2ff00fd20ec",
+  "fairgarden": {
+    "migrations": {
+      "directory": "drizzle",
+      "table": "delivery_migrations",
+      "lock": 7031000103,
+      "database": [
+        "FG_DELIVERY_DATABASE_URL",
+        "DATABASE_URL",
+        "POSTGRES_URL"
+      ]
+    },
+    "idClient": {
+      "clientId": "delivery",
+      "name": {
+        "en": "Delivery"
+      },
+      "requires": "membership"
+    },
+    "policyDeliveries": true,
+    "env": {
+      "FG_TENANT": {
+        "description": "Serve this one tenant, by its hostname, on every host, with no tenant in any path; read when building. Leave it out to serve many.",
+        "example": "example.org"
+      },
+      "FG_ID_NAME": {
+        "description": "What the site is called, in place of the name in brand/brand.json; read when building. Deployed apart from the id service, set the same for both, or each shows its own.",
+        "example": "Example"
+      },
+      "FG_DELIVERY_SECRET": {
+        "description": "Encrypts the session cookie, the keys in the database that this service signs in to the id service with, and whatever is secret in what it has yet to send.",
+        "required": "deployed",
+        "generate": "secret",
+        "rotate": true
+      },
+      "FG_OPERATOR_TOKEN": {
+        "description": "A random value that has the running service do one thing, once, for whoever set it: replace its keys after a leak, say. Set a new one each time.",
+        "sensitive": true
+      },
+      "FG_DELIVERY_ID_URL": {
+        "description": "The id service's issuer: its FG_ID_URL, and its mount point if a monolith serves it. Serving many tenants, {tenant} stands for each one's hostname. Read when building too, to pass the logo on from there.",
+        "required": "deployed",
+        "example": "https://id.example.org",
+        "unlessMounted": "@fairgarden/id"
+      },
+      "FG_DELIVERY_S3_BUCKET": {
+        "description": "A bucket to keep what goes with a delivery in, when no Vercel Blob store is connected to the project.",
+        "example": "example-delivery"
+      },
+      "RESEND_API_KEY": {
+        "description": "Sends email through Resend; its Vercel integration sets this. Without it, or one of the two below, no email is sent.",
+        "sensitive": true
+      },
+      "FG_DELIVERY_SMTP_URL": {
+        "description": "Sends email through an SMTP server instead, whichever else is set.",
+        "sensitive": true,
+        "example": "smtps://user:password@smtp.example.org"
+      },
+      "FG_DELIVERY_SES_REGION": {
+        "description": "Sends email through Amazon SES instead, in this region, with FG_DELIVERY_SES_ACCESS_KEY_ID and FG_DELIVERY_SES_SECRET_ACCESS_KEY.",
+        "example": "us-east-1"
+      },
+      "FG_DELIVERY_SES_ACCESS_KEY_ID": {
+        "description": "The access key that may send through SES."
+      },
+      "FG_DELIVERY_SES_SECRET_ACCESS_KEY": {
+        "description": "The secret that goes with it.",
+        "sensitive": true
+      },
+      "FG_DELIVERY_EMAIL_ADDRESS": {
+        "description": "What email is from, and comes back to: an address that somebody reads. One for everything, team@example.org, where the name before it says who is writing; one for each app, {app}@example.org; or a domain for each app, {mailbox}@{app}.example.org. {tenant} stands for a site's hostname.",
+        "required": "production",
+        "example": "{app}@example.org"
+      },
+      "FG_DELIVERY_EMAIL_RATE": {
+        "description": "How many emails go out in a second, all told; 5 without it. Resend takes 10, and a new Amazon SES account 1.",
+        "example": "5"
+      },
+      "FG_DELIVERY_RESEND_WEBHOOK_SECRET": {
+        "description": "What Resend signs its webhooks with, which say that an email arrived or bounced.",
+        "sensitive": true
+      },
+      "FG_DELIVERY_SES_TOPIC_ARN": {
+        "description": "The SNS topic on which Amazon SES says that an email arrived or bounced.",
+        "example": "arn:aws:sns:us-east-1:123456789012:email"
+      },
+      "FG_DELIVERY_INBOUND": {
+        "description": "What brings answers here, to show and to pass on to the apps: ses, resend, or smtp. Without it they go to an inbox of the organization's own.",
+        "example": "resend"
+      },
+      "FG_DELIVERY_SES_INBOUND_BUCKET": {
+        "description": "The S3 bucket an Amazon SES receipt rule puts incoming mail in.",
+        "example": "example-incoming-mail"
+      },
+      "FG_DELIVERY_SES_INBOUND_TOPIC_ARN": {
+        "description": "The SNS topic that rule says so on, when it is not the one above.",
+        "example": "arn:aws:sns:us-east-1:123456789012:incoming"
+      },
+      "FG_ID_SERVICE_DELIVERY_URL": {
+        "description": "Where the delivery service is, for the id service to send people back to.",
+        "deployment": "@fairgarden/id",
+        "required": "deployed",
+        "example": "https://delivery.example.org",
+        "unlessMounted": "@fairgarden/id"
+      },
+      "FG_ID_SERVICE_DELIVERY_NAME": {
+        "description": "What the delivery service is called, in each language, where the id service lists it.",
+        "deployment": "@fairgarden/id",
+        "required": "deployed",
+        "value": "{\"en\":\"Delivery\"}",
+        "unlessMounted": "@fairgarden/id"
+      },
+      "FG_ID_SERVICE_DELIVERY_REQUIRES": {
+        "description": "What it is no use without, which whoever signs in to it always shares: whether they are a member, and with which roles.",
+        "deployment": "@fairgarden/id",
+        "required": "deployed",
+        "value": "membership",
+        "unlessMounted": "@fairgarden/id"
+      }
+    }
+  },
+  "description": "Sends what an organization's services have for its members: by email, by post or in person"
+}

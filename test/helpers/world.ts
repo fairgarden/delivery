@@ -1,0 +1,137 @@
+import { createHash, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { decodeProtectedHeader, jwtVerify, SignJWT, type JWK } from 'jose'
+import { afterAll, beforeAll } from 'vitest'
+
+/**
+ * What the delivery service has around it: an id service, which knows where
+ * people get their mail, and an app, which has something for them and is given
+ * what they answer. Each has a key of its own, as the real ones do.
+ */
+
+/** The site tests act on. */
+export const TENANT = '11th.garden'
+export const SITE_URL = `https://${TENANT}`
+
+export interface Kept {
+  name?: string
+  email?: string
+  address?: Record<string, string>
+}
+
+/** One message an app was given, and what the token said of it. */
+export interface Given {
+  body: { metadata: { name: string }; spec: Record<string, unknown> }
+  signed: Awaited<ReturnType<typeof jwtVerify>>['payload']
+  type: string | undefined
+}
+
+const digest = (body: string) => createHash('sha256').update(body).digest('base64url')
+const pair = () => generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const published = (publicKey: KeyObject, kid: string) => ({ ...(publicKey.export({ format: 'jwk' }) as JWK), kid, alg: 'ES256', use: 'sig' })
+
+const bodyOf = async (request: http.IncomingMessage) => {
+  const pieces: Buffer[] = []
+  for await (const piece of request) pieces.push(piece as Buffer)
+  return Buffer.concat(pieces).toString()
+}
+
+export const useWorld = () => {
+  const id = { ...pair(), url: '' }
+  const app = { ...pair(), url: '' }
+  const world = {
+    /** Who has an account, and how to reach them. */
+    accounts: new Map<string, Kept>(),
+    /** Each time the id service was asked for that, and for what. */
+    asked: [] as { account: string; method: string }[],
+    /** What the id service answers instead, when it is not itself. */
+    idAnswers: undefined as number | undefined,
+    /** And what it says with that: something of its own, or a page of whatever stands before it. */
+    idSays: '{}',
+    given: [] as Given[],
+    /** What the app answers when it is given something. */
+    appAnswers: 201,
+    id,
+    app,
+  }
+  /** The delivery service's own keys, as it publishes them: set by a test that has the id service check them. */
+  let keysOf: (() => Promise<{ keys: JWK[] }>) | undefined
+
+  const servers: http.Server[] = []
+  const serve = async (answer: (request: http.IncomingMessage, response: http.ServerResponse) => Promise<unknown>) => {
+    const server = http.createServer((request, response) => {
+      response.setHeader('content-type', 'application/json')
+      answer(request, response).catch((error: unknown) => {
+        response.statusCode = 500
+        response.end(JSON.stringify({ error: String(error) }))
+      })
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  }
+
+  beforeAll(async () => {
+    id.url = await serve(async (request, response) => {
+      if (request.url === '/.well-known/openid-configuration') {
+        return response.end(
+          JSON.stringify({ issuer: id.url, jwks_uri: `${id.url}/jwks`, authorization_endpoint: `${id.url}/auth`, token_endpoint: `${id.url}/token`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['ES256'] })
+        )
+      }
+      if (request.url === '/jwks') return response.end(JSON.stringify({ keys: [published(id.publicKey, 'id')] }))
+      if (request.url === '/api/v1alpha1/contactreviews' && request.method === 'POST') {
+        const { spec } = JSON.parse(await bodyOf(request)) as { spec: { account: string; method: string } }
+        world.asked.push(spec)
+        const kept = world.accounts.get(spec.account)
+        response.statusCode = world.idAnswers ?? (kept ? 201 : 404)
+        // As the id service says that there is no such thing, whatever that is.
+        const none = { apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound' }
+        return response.end(world.idAnswers ? world.idSays : JSON.stringify(kept ? { status: { name: kept.name ?? null, ...(spec.method === 'Email' ? { email: kept.email } : { address: kept.address }) } } : none))
+      }
+      response.statusCode = 404
+      return response.end('{}')
+    })
+    app.url = await serve(async (request, response) => {
+      if (request.url === '/auth/jwks') return response.end(JSON.stringify({ keys: [published(app.publicKey, 'app')] }))
+      if (request.url === '/api/v1alpha1/incomingmessages' && request.method === 'POST') {
+        const body = await bodyOf(request)
+        const token = request.headers.authorization!.slice('Bearer '.length)
+        const [key] = (await keysOf!()).keys
+        const { payload } = await jwtVerify(token, key, { issuer: SITE_URL, audience: app.url })
+        if (payload.digest !== digest(body)) throw new Error('It signed something else')
+        world.given.push({ body: JSON.parse(body) as Given['body'], signed: payload, type: decodeProtectedHeader(token).typ })
+        response.statusCode = world.appAnswers
+        return response.end('{}')
+      }
+      response.statusCode = 404
+      return response.end('{}')
+    })
+    process.env.FG_DELIVERY_ID_URL = id.url
+    process.env.FG_DELIVERY_SERVICE_MEMBERS_URL = app.url
+  })
+
+  afterAll(() => servers.forEach((server) => server.close()))
+
+  /** A request as an app signs it: about a body, or about what it asks for. */
+  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID() }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string } = {}) => {
+    const who = by === 'id' ? id : app
+    const text = body === undefined ? undefined : JSON.stringify(body)
+    const token = await new SignJWT({ digest: digest(about ?? text ?? path.split('?')[0]) })
+      .setProtectedHeader({ alg: 'ES256', kid: by, typ })
+      .setIssuer(who.url)
+      .setAudience(audience)
+      .setJti(jti)
+      .setIssuedAt()
+      .setExpirationTime('60s')
+      .sign(key ?? who.privateKey)
+    return new Request(`${SITE_URL}/api/v1alpha1/${path}`, { method, headers: { host: TENANT, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: text })
+  }
+
+  return Object.assign(world, {
+    signed,
+    /** Have the app check what it is given by the keys this service publishes. */
+    trusts: (keys: () => Promise<{ keys: JWK[] }>) => void (keysOf = keys),
+  })
+}
+

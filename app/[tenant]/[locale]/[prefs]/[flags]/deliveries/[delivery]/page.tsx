@@ -1,0 +1,546 @@
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { after } from 'next/server'
+import type { ReactNode } from 'react'
+import { Button } from '@fairgarden/design/actions/button'
+import { Link as TextLink } from '@fairgarden/design/actions/link'
+import { ActivityFeed, ActivityItem } from '@fairgarden/design/content/activity'
+import { Alert } from '@fairgarden/design/feedback/alert'
+import { Field, FieldDescription, FieldLabel } from '@fairgarden/design/forms/field'
+import { Input } from '@fairgarden/design/forms/input'
+import { RecordHeaderFact } from '@fairgarden/design/page/record-header'
+import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
+import { canGoAgain, canPrint, canTakeBack, findDelivery, isPaper, isUpToThem, listedIn, mayHaveGone, wasRead, type Attempt, type Delivery, type Event } from '@fairgarden/delivery/lib/deliveries'
+import { href, type Place } from '@fairgarden/delivery/lib/href'
+import { answersTo } from '@fairgarden/delivery/lib/incoming'
+import { Link } from '@fairgarden/delivery/lib/link'
+import { namesOf } from '@fairgarden/delivery/lib/people'
+import type { Method } from '@fairgarden/delivery/lib/schema'
+import { isDomestic, linesOf, returnToOf, type ReturnTo } from '@fairgarden/delivery/lib/settings'
+import { letterPolicy } from '@fairgarden/delivery/lib/shown'
+import { appNames } from '@fairgarden/delivery/lib/ui/app-names'
+import { Letter } from '@fairgarden/delivery/lib/ui/Letter'
+import { DeliveryRows, MailRows } from '@fairgarden/delivery/lib/ui/Lists'
+import { Note, Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
+import { Address, Addresses, Step, Steps } from '@fairgarden/delivery/lib/ui/Steps'
+import { Today } from '@fairgarden/delivery/lib/ui/Today'
+import { METHOD, PhaseBadge, reasonIn } from '@fairgarden/delivery/lib/ui/Ways'
+import { TogetherFacts } from '@fairgarden/delivery/lib/ui/TogetherFacts'
+import { overseerOf, type PageProps } from '@fairgarden/delivery/lib/viewer'
+import { LocaleDeliveries } from './_locales'
+import { again, markCameBack, markMailed, markReceived, setAside } from './actions'
+
+type Props = PageProps & { params: Promise<{ tenant: string; locale: string; prefs: string; flags: string; delivery: string }>; searchParams: Promise<{ said?: string }> }
+
+// Never the subject: a title is in the browser's history, and it was written to somebody else.
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await Locale.Sent.text() }
+}
+
+/** What `?said=` says, by its code. */
+const SAID: Record<string, { status: 'success' | 'warning'; title: ReactNode; note?: ReactNode }> = {
+  mailed: { status: 'success', title: <LocaleDeliveries.SaidMailed /> },
+  delivered: { status: 'success', title: <LocaleDeliveries.SaidDelivered /> },
+  'came-back': { status: 'success', title: <LocaleDeliveries.SaidCameBack /> },
+  again: { status: 'success', title: <LocaleDeliveries.SaidAgain /> },
+  cancelled: { status: 'success', title: <LocaleDeliveries.SaidCancelled /> },
+  'moved-on': { status: 'warning', title: <LocaleDeliveries.SaidMovedOn />, note: <LocaleDeliveries.SaidMovedOnNote /> },
+  'bad-date': { status: 'warning', title: <LocaleDeliveries.SaidBadDate />, note: <LocaleDeliveries.SaidBadDateNote /> },
+  'bad-number': { status: 'warning', title: <LocaleDeliveries.SaidBadNumber />, note: <LocaleDeliveries.SaidBadNumberNote /> },
+}
+
+interface Shown {
+  place: Place
+  delivery: Delivery
+  attempt: Attempt
+}
+
+/** A page of its own to print, by the browser alone: opening it is written down, so nothing fetches it ahead. */
+const Opens = ({ place, to, solid = false, children }: { place: Place; to: string; solid?: boolean; children: ReactNode }) => (
+  <Button variant={solid ? 'solid' : undefined} render={<a href={href(to, place)} target="_blank" rel="noreferrer" />} nativeButton={false}>
+    {children}
+  </Button>
+)
+
+/** Today, unless that is most likely not it. */
+const On = ({ label, before = false }: { label: ReactNode; before?: boolean }) => (
+  <Field name="on">
+    <FieldLabel>{label}</FieldLabel>
+    {before ? <Input type="date" required chars={12} autoComplete="off" /> : <Today />}
+  </Field>
+)
+
+const Who = ({ note, name }: { note?: ReactNode; name?: string | null }) => (
+  <Field name="who">
+    <FieldLabel marker={<Locale.Optional />}>
+      <LocaleDeliveries.ReceivedBy />
+    </FieldLabel>
+    <Input maxLength={200} autoComplete="off" defaultValue={name ?? undefined} />
+    {note ? <FieldDescription>{note}</FieldDescription> : null}
+  </Field>
+)
+
+/** The letter and what goes with it. */
+function Printing({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
+  return (
+    <>
+      <Step title={<LocaleDeliveries.PrintLetter />} note={canPrint(delivery) ? <LocaleDeliveries.PrintLetterNote /> : <LocaleDeliveries.LetterGone />}>
+        {canPrint(delivery) ? (
+          <Opens place={place} to={`/deliveries/${delivery.id}/letter`} solid>
+            <LocaleDeliveries.OpenLetter />
+          </Opens>
+        ) : null}
+      </Step>
+      {delivery.files.length > 0 ? (
+        <Step title={<LocaleDeliveries.PrintFiles />}>
+          <Files place={place} delivery={delivery} />
+        </Step>
+      ) : null}
+    </>
+  )
+}
+
+const Files = ({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) => (
+  <ul>
+    {delivery.files.map(({ name, size }, index) => (
+      <li key={index}>
+        <TextLink href={href(`/deliveries/${delivery.id}/files/${index}`, place)} target="_blank" rel="noreferrer">
+          <bdi>{name}</bdi>
+        </TextLink>{' '}
+        <LocaleDeliveries.Kilobytes size={Math.ceil(size / 1024)} />
+      </li>
+    ))}
+  </ul>
+)
+
+/** Saying that it is on its way. */
+const Mailed = ({ place, delivery, attempt, before }: Shown & { before?: boolean }) => {
+  const certified = attempt.method === 'CertifiedMail'
+  return (
+    <form action={markMailed.bind(null, place, delivery.id, certified)}>
+      <Stack>
+        <On label={<LocaleDeliveries.MailedOn />} before={before} />
+        {certified ? (
+          <Field name="number">
+            <FieldLabel>
+              <LocaleDeliveries.CertifiedNumber />
+            </FieldLabel>
+            <Input required inputMode="numeric" pattern="[\d \-]{20,30}" chars={28} autoComplete="off" />
+            <FieldDescription>
+              <LocaleDeliveries.CertifiedNumberNote />
+            </FieldDescription>
+          </Field>
+        ) : null}
+        <Stack row>
+          <Button type="submit" variant="solid">
+            <LocaleDeliveries.MarkMailed />
+          </Button>
+        </Stack>
+      </Stack>
+    </form>
+  )
+}
+
+/** Saying that it was put in their hands. */
+const Given = ({ place, delivery, before }: Shown & { before?: boolean }) => (
+  <form action={markReceived.bind(null, place, delivery.id)}>
+    <Stack>
+      <On label={<LocaleDeliveries.GivenOn />} before={before} />
+      <Who name={delivery.recipientName} />
+      <Stack row>
+        <Button type="submit" variant="solid">
+          <LocaleDeliveries.MarkDelivered />
+        </Button>
+      </Stack>
+    </Stack>
+  </form>
+)
+
+/** It is of no more use, and nobody had written down that it went: which it may have, before that. */
+const WentBefore = (shown: Shown) => {
+  const isBrought = shown.attempt.method === 'InPerson'
+  return (
+    <Section title={isBrought ? <LocaleDeliveries.GivenBefore /> : <LocaleDeliveries.MailedBefore />}>
+      <Stack>
+        <p>
+          <LocaleDeliveries.WentBeforeNote />
+        </p>
+        {isBrought ? <Given {...shown} before /> : <Mailed {...shown} before />}
+      </Stack>
+    </Section>
+  )
+}
+
+/** Everything there is to do with a letter, up to saying that it is on its way. */
+function Mailing({ place, delivery, attempt, from }: Shown & { from: ReturnTo }) {
+  const certified = attempt.method === 'CertifiedMail'
+  const abroad = !isDomestic(attempt.address ?? {})
+  if (certified && abroad) {
+    return (
+      <Alert status="warning" statusLabel={<Locale.StatusWarning />} title={<LocaleDeliveries.CertifiedAbroad />}>
+        <LocaleDeliveries.CertifiedAbroadNote />
+      </Alert>
+    )
+  }
+  return (
+    <Steps>
+      <Printing place={place} delivery={delivery} />
+      <Step title={<LocaleDeliveries.Envelope />} note={<LocaleDeliveries.EnvelopeNote />}>
+        <Opens place={place} to={`/deliveries/${delivery.id}/envelope`}>
+          <LocaleDeliveries.OpenEnvelope />
+        </Opens>
+        <Addresses>
+          <Address label={<LocaleDeliveries.AddressTo />} name={delivery.recipientName} lines={linesOf(attempt.address ?? {})} />
+          {from.address ? <Address label={<LocaleDeliveries.AddressFrom />} name={from.name} lines={linesOf(from.address)} /> : null}
+        </Addresses>
+        {from.address ? null : (
+          <p>
+            <LocaleDeliveries.AddressFromMissing />{' '}
+            <TextLink render={<Link href="/settings" />}>
+              <LocaleDeliveries.AddressFromSet />
+            </TextLink>
+          </p>
+        )}
+      </Step>
+      {certified ? (
+        <>
+          <Step title={<LocaleDeliveries.CertifiedForms />} note={<LocaleDeliveries.CertifiedFormsNote />} />
+          <Step title={<LocaleDeliveries.CertifiedCounter />} note={<LocaleDeliveries.CertifiedCounterNote />} />
+        </>
+      ) : (
+        <Step title={<LocaleDeliveries.Stamp />} note={abroad ? <LocaleDeliveries.StampAbroadNote /> : <LocaleDeliveries.StampNote />} />
+      )}
+      <Step title={<LocaleDeliveries.MailIt />}>
+        <Mailed place={place} delivery={delivery} attempt={attempt} />
+      </Step>
+    </Steps>
+  )
+}
+
+/** The same, for something that somebody brings. */
+function Bringing({ place, delivery, attempt }: Shown) {
+  return (
+    <Steps>
+      <Printing place={place} delivery={delivery} />
+      <Step title={<LocaleDeliveries.BringIt />} note={<LocaleDeliveries.BringItNote />}>
+        {attempt.address ? <Address label={<LocaleDeliveries.BringItAddress />} name={delivery.recipientName} lines={linesOf(attempt.address)} /> : null}
+      </Step>
+      <Step title={<LocaleDeliveries.SayGiven />}>
+        <Given place={place} delivery={delivery} attempt={attempt} />
+        <form action={markCameBack.bind(null, place, delivery.id)}>
+          <Button type="submit">
+            <LocaleDeliveries.NobodyThere />
+          </Button>
+        </form>
+      </Step>
+    </Steps>
+  )
+}
+
+/** On its way: what will say that it arrived, and where to write that down. */
+function OnItsWay({ place, delivery, attempt }: Shown) {
+  const { method, tracking, provider } = attempt
+  if (method === 'Email') return <p>{provider === 'smtp' ? <LocaleDeliveries.OnItsWaySmtp /> : <LocaleDeliveries.OnItsWayEmail />}</p>
+  return (
+    <Stack>
+      <p>{method === 'CertifiedMail' ? <LocaleDeliveries.OnItsWayCertified /> : <LocaleDeliveries.OnItsWayMail />}</p>
+      {tracking ? (
+        <p>
+          <TextLink href={`https://tools.usps.com/go/TrackConfirmAction?tLabels=${tracking}`} target="_blank" rel="noreferrer">
+            <LocaleDeliveries.Follow number={tracking} />
+          </TextLink>
+        </p>
+      ) : null}
+      {method === 'CertifiedMail' ? (
+        <form action={markReceived.bind(null, place, delivery.id)}>
+          <Stack>
+            <On label={<LocaleDeliveries.ReceivedOn />} />
+            <Who note={<LocaleDeliveries.ReceivedByNote />} />
+            <Stack row>
+              <Button type="submit" variant="solid">
+                <LocaleDeliveries.MarkDelivered />
+              </Button>
+            </Stack>
+          </Stack>
+        </form>
+      ) : null}
+      <form action={markCameBack.bind(null, place, delivery.id)}>
+        <Button type="submit">
+          <LocaleDeliveries.ItCameBack />
+        </Button>
+      </form>
+    </Stack>
+  )
+}
+
+const WAYS: readonly { method: Method; words: ReactNode }[] = [
+  { method: 'Email', words: <LocaleDeliveries.ByEmail /> },
+  { method: 'Mail', words: <LocaleDeliveries.ByMail /> },
+  { method: 'CertifiedMail', words: <LocaleDeliveries.ByCertified /> },
+  { method: 'InPerson', words: <LocaleDeliveries.InPerson /> },
+]
+
+/** How else it can reach them, or that way again: a button for each, which needs no JavaScript. */
+function AnotherWay({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
+  const failed = delivery.phase === 'Failed'
+  return (
+    <Section title={failed ? <LocaleDeliveries.AnotherWayFailed /> : <LocaleDeliveries.AnotherWay />}>
+      {canGoAgain(delivery) ? (
+        <form action={again.bind(null, place, delivery.id)}>
+          <Stack row>
+            {WAYS.filter(({ method }) => failed || method !== delivery.method).map(({ method, words }) => (
+              <Button key={method} type="submit" name="method" value={method}>
+                {words}
+              </Button>
+            ))}
+          </Stack>
+        </form>
+      ) : delivery.censored ? (
+        <p>
+          <LocaleDeliveries.AnotherWaySecret />
+        </p>
+      ) : null}
+      <form action={setAside.bind(null, place, delivery.id)}>
+        <Stack tight>
+          <Stack row>
+            <Button type="submit">
+              <LocaleDeliveries.NothingMore />
+            </Button>
+          </Stack>
+          <Note>
+            <LocaleDeliveries.NothingMoreNote />
+          </Note>
+        </Stack>
+      </form>
+    </Section>
+  )
+}
+
+/** News, which goes as often as they like or not at all: which it is of those is on their own page, and opening that is written down. */
+async function UpToThem({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
+  const digest = delivery.digestId ? await findDelivery(delivery.tenant, delivery.digestId) : undefined
+  return (
+    <Section title={<LocaleDeliveries.UpToThem />}>
+      <p>{digest ? <LocaleDeliveries.InTheirDigest /> : <LocaleDeliveries.UpToThemNote />}</p>
+      <Stack row>
+        {digest ? (
+          <Button render={<Link href={`/deliveries/${digest.delivery.id}`} />} nativeButton={false}>
+            <LocaleDeliveries.OpenDigest />
+          </Button>
+        ) : null}
+        {delivery.account ? (
+          <Button render={<Link href={`/preferences/people/${encodeURIComponent(delivery.account)}`} />} nativeButton={false}>
+            <LocaleDeliveries.HowTheyLike />
+          </Button>
+        ) : null}
+        {canTakeBack(delivery) ? (
+          <form action={setAside.bind(null, place, delivery.id)}>
+            <Button type="submit">
+              <LocaleDeliveries.TakeBack />
+            </Button>
+          </form>
+        ) : null}
+      </Stack>
+    </Section>
+  )
+}
+
+/** What was done, in words. */
+const said = ({ act, method, by }: Event, app: string, methodWords: string): ReactNode => {
+  switch (act) {
+    case 'received':
+      return <LocaleDeliveries.ActReceived app={app} />
+    case 'sent':
+      return by ? <LocaleDeliveries.ActSentBy /> : <LocaleDeliveries.ActSent />
+    case 'delivered':
+      return by ? <LocaleDeliveries.ActDeliveredBy /> : <LocaleDeliveries.ActDelivered />
+    case 'failed':
+      return <LocaleDeliveries.ActFailed />
+    case 'returned':
+      return <LocaleDeliveries.ActReturnedBy />
+    case 'cancelled':
+      return <LocaleDeliveries.ActCancelledBy />
+    case 'read':
+      return <LocaleDeliveries.ActReadBy />
+    case 'printed':
+      return <LocaleDeliveries.ActPrintedBy />
+    case 'envelope':
+      return <LocaleDeliveries.ActEnvelopeBy />
+    case 'another_way':
+      return method ? <LocaleDeliveries.ActAnotherWayBy method={methodWords} /> : null
+    case 'tried_again':
+      return <LocaleDeliveries.ActTriedAgainBy />
+    case 'held':
+      return <LocaleDeliveries.ActHeld />
+    case 'gathered':
+      return <LocaleDeliveries.ActGathered />
+    case 'on_paper':
+      return <LocaleDeliveries.ActOnPaper />
+  }
+}
+
+/** One thing an app had for somebody: what is to be done with it, what it says, and what was done. */
+export default async function DeliveryPage({ params, searchParams }: Props) {
+  const { delivery: id } = await params
+  const { site, place, sub } = await overseerOf(params, `/deliveries/${encodeURIComponent(id)}`)
+  const found = await findDelivery(site.tenant, id)
+  if (!found) notFound()
+  const { delivery, attempts, events } = found
+  const [attempt] = attempts
+  // These are other people's letters: whoever opens one is written down.
+  after(() => wasRead(site.tenant, id, sub))
+
+  const isDigest = delivery.category === 'Digest'
+  const [apps, names, from, answers, within, somebody, title, history, { said: did }] = await Promise.all([
+    appNames(site),
+    namesOf(site.tenant, events.flatMap(({ by }) => by ?? [])),
+    returnToOf(site.tenant),
+    answersTo(site.tenant, id),
+    isDigest ? listedIn(site.tenant, id) : [],
+    Locale.Somebody.text(),
+    LocaleDeliveries.TheLetter.text(),
+    LocaleDeliveries.History.text(),
+    searchParams,
+  ])
+  const methodWords: Record<Method, string> = {
+    Email: await Locale.MethodEmail.text(),
+    Mail: await Locale.MethodMail.text(),
+    CertifiedMail: await Locale.MethodCertified.text(),
+    InPerson: await Locale.MethodInPerson.text(),
+  }
+  const app = apps.get(delivery.service) ?? delivery.service
+  const notice = did && Object.hasOwn(SAID, did) ? SAID[did] : undefined
+  const { phase, reason } = delivery
+  const waiting = phase === 'Waiting'
+  const upToThem = isUpToThem(delivery)
+  // Its address has to be looked up first.
+  const looking = waiting && attempt.nextTryAt !== null
+  const shown = { place, delivery, attempt }
+  const opened = attempts.find(({ openedAt }) => openedAt)?.openedAt
+
+  return (
+    <Page
+      trail={delivery.mailingId ? [{ label: <Locale.Mailings />, href: '/mailings' }, { label: <bdi>{delivery.subject}</bdi>, href: `/mailings/${delivery.mailingId}` }] : isDigest ? [{ label: <Locale.Digests />, href: '/digests' }] : [{ label: <Locale.Sent />, href: '/sent' }]}
+      here={delivery.mailingId || isDigest ? <bdi>{delivery.recipientName ?? somebody}</bdi> : undefined}
+      title={<bdi>{delivery.subject}</bdi>}
+      status={<PhaseBadge of={delivery} />}
+      facts={
+        <>
+          <RecordHeaderFact label={<LocaleDeliveries.FactTo />}>
+            <bdi>{delivery.recipientName ?? attempt.email ?? somebody}</bdi>
+          </RecordHeaderFact>
+          <RecordHeaderFact label={<LocaleDeliveries.FactHow />}>{METHOD[delivery.method]}</RecordHeaderFact>
+          <RecordHeaderFact label={<LocaleDeliveries.FactFrom />}>{delivery.fromName ? <LocaleDeliveries.FromIn name={delivery.fromName} app={app} /> : app}</RecordHeaderFact>
+          <RecordHeaderFact label={<LocaleDeliveries.FactAsked />}>
+            <time dateTime={delivery.createdAt.toISOString()}>
+              <LocaleDeliveries.DateTime at={delivery.createdAt} />
+            </time>
+          </RecordHeaderFact>
+          {opened ? (
+            <RecordHeaderFact label={<LocaleDeliveries.FactOpened />}>
+              <time dateTime={opened.toISOString()}>
+                <LocaleDeliveries.DateTime at={opened} />
+              </time>
+            </RecordHeaderFact>
+          ) : null}
+          <TogetherFacts campaign={delivery.campaign} tags={delivery.tags} />
+        </>
+      }
+    >
+      {notice ? (
+        <Alert status={notice.status} statusLabel={notice.status === 'success' ? <Locale.StatusSuccess /> : <Locale.StatusWarning />} title={notice.title}>
+          {notice.note}
+        </Alert>
+      ) : null}
+      {reason && !upToThem ? (
+        <Alert status={phase === 'Failed' ? 'danger' : 'warning'} statusLabel={phase === 'Failed' ? <Locale.StatusError /> : <Locale.StatusWarning />} title={phase === 'Failed' ? <Locale.PhaseFailed /> : undefined}>
+          {reasonIn(reason, delivery.method)}
+        </Alert>
+      ) : null}
+
+      {waiting ? (
+        <Section title={<LocaleDeliveries.WhatToDo />}>
+          {looking || !isPaper(attempt.method) ? (
+            <p>
+              <LocaleDeliveries.TryingAgain />
+            </p>
+          ) : attempt.method === 'InPerson' ? (
+            <Bringing {...shown} />
+          ) : (
+            <Mailing {...shown} from={from} />
+          )}
+        </Section>
+      ) : null}
+      {phase === 'Failed' && mayHaveGone(delivery) ? <WentBefore {...shown} /> : null}
+      {upToThem ? <UpToThem place={place} delivery={delivery} /> : null}
+      {phase === 'Sent' && !upToThem ? (
+        <Section title={<LocaleDeliveries.OnItsWay />}>
+          <OnItsWay {...shown} />
+        </Section>
+      ) : null}
+      {(phase === 'Failed' && !upToThem) || waiting ? <AnotherWay place={place} delivery={delivery} /> : null}
+
+      {answers.length > 0 ? (
+        <Section title={<LocaleDeliveries.Answers />}>
+          <MailRows items={answers} apps={apps} />
+        </Section>
+      ) : null}
+
+      {within.length > 0 ? (
+        <Section title={<LocaleDeliveries.WhatIsIn />} plain={answers.length > 0}>
+          <DeliveryRows items={within} apps={apps} />
+        </Section>
+      ) : null}
+
+      <Section title={<LocaleDeliveries.WhatItSays />} plain={answers.length > 0 || within.length > 0}>
+        {delivery.censored ? (
+          <Note>
+            <LocaleDeliveries.BlackedOut />
+          </Note>
+        ) : null}
+        <Letter title={title} html={delivery.html} policy={letterPolicy(site)} />
+        {delivery.files.length > 0 && !(waiting && isPaper(attempt.method)) ? (
+          <Stack tight>
+            <h3>
+              <LocaleDeliveries.FilesWithIt />
+            </h3>
+            <Files place={place} delivery={delivery} />
+          </Stack>
+        ) : null}
+      </Section>
+
+      <Section title={<LocaleDeliveries.History />}>
+        <ActivityFeed aria-label={history}>
+          {events.map((event) => {
+            const { id: key, by, act, doneAt } = event
+            const [latest] = attempts
+            return (
+              <ActivityItem
+                key={key}
+                actor={by ? <bdi>{names.get(by) ?? somebody}</bdi> : undefined}
+                time={
+                  <time dateTime={doneAt.toISOString()}>
+                    <LocaleDeliveries.DateTime at={doneAt} />
+                  </time>
+                }
+                detail={
+                  act === 'sent' && latest.email && latest.method === 'Email' ? (
+                    <LocaleDeliveries.WentTo to={latest.email} />
+                  ) : act === 'delivered' && by && latest.receivedOn ? (
+                    latest.receivedBy ? (
+                      <LocaleDeliveries.Taken who={latest.receivedBy} on={new Date(latest.receivedOn)} />
+                    ) : (
+                      <LocaleDeliveries.TakenBySomebody on={new Date(latest.receivedOn)} />
+                    )
+                  ) : undefined
+                }
+              >
+                {said(event, app, event.method ? methodWords[event.method] : '')}
+              </ActivityItem>
+            )
+          })}
+        </ActivityFeed>
+      </Section>
+    </Page>
+  )
+}

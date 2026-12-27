@@ -1,0 +1,78 @@
+# What people write back
+
+Mail for the organization comes in one of three ways, by `FG_DELIVERY_INBOUND`:
+[Resend, Amazon SES, or a mail server](/overview/providers). Without it, answers
+go to the inbox of the [address](/overview/addresses), and somebody reads them
+there.
+
+## Whose it is
+
+1. What it answers says: an answer goes to the app that wrote.
+2. Else the address does: `members@` is the members app's.
+3. Else the name it was written to does, where one app alone writes under it.
+4. Else it is for whoever looks after deliveries. They can answer it, or give it
+   to an app.
+
+Junk goes to no app. What a program wrote, such as that somebody is away, goes to one only
+when it answers something that is not news: it would tell the app
+[who has its news at once](/overview/privacy#how-often-somebody-hears-from-you). The rest is
+in the list of incoming mail, and is not counted as new. What a form on a website sends
+may be among it, so have that call an app instead.
+
+Of a message with a virus in it, what it says and what came with
+it are not kept: only who it says it is from, to whom, and its subject. Junk and viruses are what
+the mail server that took it in found.
+
+## Giving it to an app
+
+An app that has a use for mail has a route, `POST /api/v1alpha1/incomingmessages`:
+
+```json
+{
+  "apiVersion": "delivery.fairgarden.org/v1alpha1",
+  "kind": "IncomingMessage",
+  "metadata": { "name": "7a84cce2d0a401a5ad3e", "creationTimestamp": "2027-04-20T14:05:00Z" },
+  "spec": {
+    "from": { "account": "5f0c…", "name": "Rosa Ortiz" },
+    "mailbox": "reminders",
+    "subject": "Re: Your dues for 2027",
+    "text": "I paid in cash on Sunday.",
+    "files": [],
+    "inReplyTo": { "delivery": "3f9c…", "idempotencyKey": "dues-2027-5f0c" },
+    "forged": false,
+    "automatic": false
+  }
+}
+```
+
+It is signed as [what an app sends](/overview/sending#proving-which-app-it-is) is,
+the other way around: `typ` is `fg-incoming-message+jwt`, and the key is at this
+service's `/auth/jwks`. Check it before believing any of it.
+
+| The app says | |
+| --- | --- |
+| 2xx | It has it. |
+| 404, 405, 410, 422, 501 | It has no use for it, so whoever looks after deliveries sees to it. |
+| Anything else, or nothing | It is given it again, for two days. |
+
+The same message can come twice, by the same `metadata.name`. An answer to one of a
+mailing has `inReplyTo.mailing` as well.
+
+## What an app is told
+
+Who wrote it, by their account and name, and never by their address. A name with an
+address in it, as some mail programs write one, is left out. `account` is
+there only when the message answers something, from the address that went to. When
+`forged` is true, the mail server found that the message is not from whom it says.
+
+To answer, send a `Delivery` whose `recipient` is
+`{ "message": "7a84cce2d0a401a5ad3e" }`.
+
+An app can also ask for what is its own, at `GET /incomingmessages`, and fetch
+what came with a message by the `url` of each file.
+
+## When this service is down
+
+Mail is late, and not lost. SES has it in the bucket, Resend keeps it, and a mail
+server tries again. Whatever came in unheard is looked for by
+[the schedule](/overview/queue#the-schedule), or with `pnpm mail catch-up`.

@@ -1,0 +1,131 @@
+# News and digests
+
+Each person says how often they would like to hear from the organization. An app
+says what kind of thing it has for them, in `category`, and that decides when it
+goes.
+
+| `category` | | When it goes |
+| --- | --- | --- |
+| `AtOnce` | For one person, now: a code, an answer, a change to their account | Now. It is what a delivery is when it does not say. |
+| `CanWait` | News | As often as they like: as it comes, in a digest, or not at all |
+| `Required` | What every member has to know, such as the notice of a meeting | Always. In a digest only where that is in time. |
+
+An app is told that news is `Handled`, whatever somebody chose and whatever came of
+it: that it bounced, or waits for an address, is so only of those who get it at all. It
+never learns who reads its news once a month, or not at all, and neither does the group
+that wrote it. To many people at once, it can ask
+[how many opened it](/overview/mailings#whether-it-was-opened).
+
+## Two versions
+
+News has a full version and a digest version. Somebody who hears each time there is
+news gets the first, as the app wrote it. Anybody else gets the second, in one email
+with everything else.
+
+```json
+{
+  "recipient": { "account": "5f0c…" },
+  "from": { "name": "Garden Committee" },
+  "subject": "Spring planting starts in March",
+  "html": "<!doctype html>…",
+  "text": "Seeds are in the shed from March 1. …",
+  "category": "CanWait",
+  "digest": {
+    "html": "<p>Seeds are in <strong>the shed</strong> from March 1.</p><ul><li>Bring gloves</li><li>Bring a friend</li></ul>",
+    "url": "https://members.11th.garden/news/spring-planting"
+  }
+}
+```
+
+| In `digest` | |
+| --- | --- |
+| `title` | What it is called there. Without one, the subject. It links to `url`. |
+| `summary` | A sentence or two. |
+| `html` | In place of `summary`, where that will not do. |
+| `url` | Where the full version can be read. It may ask somebody to sign in, and lets nobody in by itself. |
+
+Who wrote it, and when, is put under the title.
+
+### Its HTML
+
+It goes in among what others wrote, so it says what each thing is, and the digest
+draws it. It is 5,000 characters at most, of these:
+
+| | |
+| --- | --- |
+| `<p>`, `<br>`, `<strong>`, `<em>` | |
+| `<a href>` | To a whole `https://` address |
+| `<ul>`, `<ol>`, `<li>` | One list is not inside another |
+| `<img src alt width height>` | By itself, and not in a paragraph. In a mailing it is the same for everybody. |
+
+Anything else is refused, a `class` or a `style` among it, and the answer says what.
+There has to be something in words, as many people see no pictures.
+
+Gmail cuts off an email of more than about 102 KB. A digest that would be longer
+than 96 KB has only the first paragraph of each.
+
+## How often
+
+| They choose | |
+| --- | --- |
+| Each time there is news | An email for each, as it is written |
+| Once a week | On Monday, at 13:00 UTC. It is how everybody starts out. |
+| Once a month | On the first Monday |
+| Only what every member gets | No news |
+
+They can choose the same for one group, by the name it writes under, or *Not at
+all*. News is left out if its `expiresAt` comes before the digest does.
+
+Somebody with nothing waiting gets no digest.
+
+## On paper
+
+A digest can be a letter instead, for whoever does not read email. It comes once a
+month, whatever else they chose, and is
+[a letter to print and mail](/overview/paper) like any other. Each thing in it is the
+whole of its plain text, as nobody can follow a link there. *Settings* turns this on.
+
+What every member has to know goes to them on paper too.
+
+## What every member has to know
+
+`Required` goes out by itself unless `readBy` says there is time:
+
+```json
+{ "category": "Required", "readBy": "2027-02-01T00:00:00Z", "digest": { "summary": "…", "url": "…" } }
+```
+
+If somebody's next digest is before that, it is in there, at the top. On paper the
+digest has to be a week before, for the time a letter takes. Nobody can choose not to
+have it, and an app cannot give it an `unsubscribe`.
+
+The app is told when it has gone to each person, unlike with news. Until somebody's
+digest goes it is `Waiting`.
+
+Say so only of what a member has to have for as long as they are one.
+
+## Less often, or not at all
+
+Every digest has two links at its foot: *Change How Often*, and *Get No More News*.
+News that goes by itself has them too, put under what the app wrote as it is sent.
+There the second stops that group's news alone.
+
+Mail programs show a button to unsubscribe, which does the same. An app gives no
+`unsubscribe` of its own with news, and has no list to keep.
+
+## Three ways to answer
+
+- **On a page.** Each member has one, *How you hear from us*, at `/preferences`.
+- **On paper.** *People* has a sheet to print, for one person or for anybody.
+- **Aloud.** Whoever looks after deliveries opens somebody's page in *People*, reads
+  the questions out, and writes down the answers. That person sees who did, and who
+  only looked.
+
+Whoever looks after deliveries sees that news is *as they like*, and not whether it
+is waiting or was turned down. To find that out they have to open the person's own
+page, which says so to them.
+
+## Trying it
+
+On a computer this is being worked on, the mailbox at `/dev/mailbox` has a button
+that sends every digest at once, whatever day it is.

@@ -1,0 +1,61 @@
+# Configuration
+
+Every environment variable the service reads. In each address, `{tenant}` stands
+for a site's hostname, where one deployment serves many.
+
+## The site
+
+| Variable | |
+| --- | --- |
+| `FG_TENANT` | Serve this one site on every host; read when building. Without it, many. |
+| `FG_DELIVERY_URL` | The public URL. Default: the Vercel deployment's domain, else `http://localhost:3050`. A tenant in the path is served there, on Vercel's own addresses, and on `localhost`, and at no other host. |
+| `FG_DELIVERY_ID_URL` | The id service's issuer. Mounted beside it in a monolith, worked out. Otherwise required anywhere but localhost, and when building too. |
+| `FG_DELIVERY_CLIENT_ID` | As enrolled at the id service. Default `delivery`. |
+| `FG_DELIVERY_SECRET` | Encrypts the session cookie, this service's keys, and whatever is secret in what is not sent yet. Required anywhere but localhost. Rotated, it is `FG_DELIVERY_SECRET_A` to `_C`, with `FG_DELIVERY_ROTATION` naming the one that encrypts. |
+| `FG_DELIVERY_SERVICE_<NAME>_URL` | An app that may have something sent, as `FG_DELIVERY_SERVICE_MEMBERS_URL`. Those mounted beside this one in a monolith are known already, and so is the id service. |
+| `FG_DELIVERY_PROCEDURE_URL` | Where the organization's documents are adopted. Mounted beside it in a monolith, worked out. |
+| `FG_OPERATOR_TOKEN` | Has the service replace its keys, once, for whoever sends it. |
+| `FG_BRAND_DIR`, `FG_ID_NAME` | Read when building: the site's logos and name, as for members. |
+
+## Sending email
+
+| Variable | |
+| --- | --- |
+| `FG_DELIVERY_EMAIL_ADDRESS` | [What it is from](/overview/addresses): `team@example.org`, `{app}@example.org`, or `{mailbox}@{app}.example.org`. Without it no email is sent. |
+| `FG_DELIVERY_EMAIL_RATE` | [How many go out in a second](/overview/queue#how-fast), all told. Default 5. |
+| `RESEND_API_KEY` | [Resend](/overview/providers#resend). |
+| `FG_DELIVERY_RESEND_WEBHOOK_SECRET` | What Resend signs its webhooks with. |
+| `FG_DELIVERY_SES_REGION` | [Amazon SES](/overview/providers#amazon-ses), before Resend. |
+| `FG_DELIVERY_SES_ACCESS_KEY_ID`, `FG_DELIVERY_SES_SECRET_ACCESS_KEY` | Default AWS's own variables. |
+| `FG_DELIVERY_SES_CONFIGURATION_SET` | What has SES say what became of each email. |
+| `FG_DELIVERY_SES_TOPIC_ARN` | The topic it says so on. |
+| `FG_DELIVERY_SMTP_URL` | [A mail server](/overview/providers#a-mail-server), before either. |
+| `FG_DELIVERY_MOCK_EMAIL` | `true` keeps email in `/dev/mailbox` on a public host, for a demo. Anybody can read it, and so sign in as anybody. |
+
+## Taking mail in
+
+| Variable | |
+| --- | --- |
+| `FG_DELIVERY_INBOUND` | What brings it: `ses`, `resend`, or `smtp`. Default `ses` where there is a bucket for it. |
+| `FG_DELIVERY_SES_INBOUND_BUCKET` | The bucket a receipt rule puts it in. |
+| `FG_DELIVERY_SES_INBOUND_TOPIC_ARN` | The topic that rule says so on. Default `FG_DELIVERY_SES_TOPIC_ARN`. |
+| `FG_DELIVERY_SMTP_LISTEN` | Where `pnpm mail listen` waits. Default `0.0.0.0:2525`. |
+| `FG_DELIVERY_SMTP_SITE_URL` | The site it tells, when that is not at `FG_DELIVERY_URL` from there. |
+
+## Keeping things
+
+| Variable | |
+| --- | --- |
+| `FG_DELIVERY_DATABASE_URL` | Any Postgres; `DATABASE_URL`, then `POSTGRES_URL`, when not set. |
+| `FG_DELIVERY_DATABASE_POOL_SIZE` | Connections to a real Postgres. Default 5. |
+| `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | Set by Vercel when a Blob store is connected: files are kept there. |
+| `FG_DELIVERY_S3_BUCKET` | Otherwise, a bucket for them. |
+| `FG_DELIVERY_S3_REGION` | Default `AWS_REGION`, else `us-east-1`. |
+| `FG_DELIVERY_S3_ACCESS_KEY_ID`, `FG_DELIVERY_S3_SECRET_ACCESS_KEY` | Default AWS's own variables. |
+| `FG_DELIVERY_S3_ENDPOINT` | For anything that speaks S3 and is not AWS. |
+| `FG_DELIVERY_RETENTION_DAYS` | How long what was sent, and what came in, is kept. Default 400. |
+| `FG_DELIVERY_POLICY_LOG_RETENTION_DAYS` | How long decisions about who may do what are. Default 400. |
+| `FG_DELIVERY_POLICY_LOG_STDOUT` | `true` writes them to standard output as well. |
+| `FG_DELIVERY_DATA_DIR` | The embedded database and storage. Default `.data/delivery`. |
+| `FG_DELIVERY_EMBEDDED_DATABASE_PORT` | Default 54340. |
+| `FG_DELIVERY_EMBEDDED_S3_PORT` | Default 54341. |

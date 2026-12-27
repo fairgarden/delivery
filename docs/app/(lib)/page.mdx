@@ -1,0 +1,31 @@
+# @fairgarden/delivery
+
+Sends what an organization's apps have for its members: by email, by mail,
+Certified or not, or by hand. An app says whose account something is for, and is
+never told where that person is.
+
+Whoever looks after deliveries, the secretary or a delivery committee, is told
+what to print, how to mail it, and what did not arrive. What people write back
+comes in here, and goes on to the app it is for.
+
+## Start here
+
+- [What it does](/overview/introduction) — from an app to somebody's hands, and back
+- [Sending something](/overview/sending) — what an app asks for
+- [News and digests](/overview/digests) — how often each person hears from the organization
+- [Addresses](/overview/addresses) — one inbox, an address for each app, or a domain for each
+- [What people write back](/overview/incoming) — how it is sorted, and given to an app
+- [Letters](/overview/paper) — printing, mailing, and handing over
+- [Setting up email](/overview/providers) — Resend, Amazon SES, or a mail server
+- [Who sees what](/overview/privacy) — and what is blacked out
+- [The id service](/overview/id) — what it is asked, and what it has yet to do
+- [API](/reference/api), [Commands](/reference/commands), and [Configuration](/reference/configuration)
+
+## Run it
+
+```bash
+pnpm dev            # http://localhost:3050
+```
+
+with the id service on 3010, which `.env.development` points at. Email goes no
+further than a mailbox at `/dev/mailbox`.

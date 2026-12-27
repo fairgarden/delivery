@@ -1,0 +1,84 @@
+.question,
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-px-2-5);
+  break-inside: avoid;
+}
+
+.answers,
+.beside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-px-2-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.beside {
+  flex-flow: row wrap;
+  column-gap: var(--size-px-5);
+}
+
+.answers > li,
+.beside > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-px-2-5);
+}
+
+/* Drawn with its edge, so that it prints where nothing's background does. */
+.box {
+  flex: none;
+  inline-size: 1.125em;
+  block-size: 1.125em;
+  margin-block-start: 0.1875em;
+  border: var(--border-size-1) solid currentColor;
+}
+
+.note {
+  display: block;
+  color: var(--role-muted);
+}
+
+.name {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--size-px-3);
+}
+
+/* Room to write on. */
+.line {
+  flex: 1;
+  min-block-size: var(--size-px-7);
+  align-content: end;
+  border-block-end: var(--border-size-1) solid currentColor;
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-px-2-5);
+  padding-block-start: var(--size-px-5);
+  border-block-start: var(--border-size-1) solid var(--role-hairline);
+}
+
+.screen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-px-3);
+}
+
+@media (scripting: none) {
+  .print {
+    display: none;
+  }
+}
+
+@media print {
+  .screen {
+    display: none;
+  }
+}

@@ -1,0 +1,60 @@
+# The id service
+
+It knows who people are, and where they get their mail. This service asks it, and
+no app has to.
+
+> [!NOTE]
+> The id service does not answer this yet. Until it does, whatever is for an
+> account waits, and fails after three days.
+
+## Asking where somebody is
+
+`POST <id>/api/v1alpha1/contactreviews`, each time something is to go to somebody:
+
+```json
+{
+  "apiVersion": "id.fairgarden.org/v1alpha1",
+  "kind": "ContactReview",
+  "spec": { "account": "5f0c…", "method": "Mail" }
+}
+```
+
+with a token this service signs with its own key: `typ` is
+`fg-contact-review+jwt`, `iss` its client ID, `aud` the issuer, and `sub` the
+account, for a minute and once. Its `method` is the same as the body's.
+
+Where nobody has that account the id service answers 404, with a `Status` whose
+`reason` is `NotFound`, and the delivery fails. A 404 without one is a service that
+does not know the question, so it is asked again later, as for any other error.
+Otherwise it answers with a name, and only what that way of going needs:
+
+| `method` | `status` has |
+| --- | --- |
+| `Email` | `name`, and `email`, if they have shown that it is theirs |
+| `Mail`, `CertifiedMail` | `name`, and `address`, where they get their mail |
+| `InPerson` | `name`, and `address`, where they live |
+
+`address` is as OpenID Connect has one: `street_address`, `locality`, `region`,
+`postal_code`, and `country`.
+
+They are not asked for their consent, since the organization is writing to its own
+members. The id service can show them that it was asked, as it does for whatever
+else they share.
+
+## The id service's own email
+
+A sign-in code is for an address that may not have an account yet. So the id
+service alone may name one:
+
+```json
+{
+  "recipient": { "email": "new@example.org", "name": "New Neighbor" },
+  "subject": "Your code is 481516",
+  "secrets": ["481516"]
+}
+```
+
+An answer to it is for whoever looks after deliveries.
+
+An address in the world can be shown to be somebody's the same way: a letter by
+`Mail`, with a code named as a secret.

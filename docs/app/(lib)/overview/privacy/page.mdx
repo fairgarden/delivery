@@ -1,0 +1,51 @@
+# Who sees what
+
+| | |
+| --- | --- |
+| The app that sent it | Whose account it is for, and how far along it is. Never an address. |
+| Whoever looks after deliveries | What was sent and to whom, with anything secret blacked out. |
+| Any other member | Nothing, but for [how they hear from the organization](/overview/digests) themselves. |
+
+Opening a delivery is written in its history, with who did. People are writing to
+each other here, so the title of a page never has a subject in it: that would stay
+in the browser's history.
+
+## What is blacked out
+
+Whatever the app names as [a secret](/overview/sending#secrets). It is blacked out
+before anything is written down. The whole of it is kept only until it has been
+sent, encrypted with `FG_DELIVERY_SECRET`. A letter with a secret in it can be
+printed whole, once it is to be mailed, and each time is written in its history.
+
+## How often somebody hears from you
+
+No app is told, and no group: news is `Handled`, for whoever reads it and whoever
+turned it down alike, and whether or not it arrived. What an app writes in its news can
+tell it more: a link that somebody follows, or a picture of its own in the full version,
+says to it which version they had. So does an answer that somebody writes to it. That they
+are away, which a program says for them, is not passed on. Whoever looks after deliveries sees *as they like* on each
+delivery. They can open what somebody chose, to write it down for them, and that
+person is told who did.
+
+## Whether somebody opened it
+
+An app can ask [to be told](/overview/mailings#whether-it-was-opened). Only when an
+email was first opened is written down, and the app and whoever looks after
+deliveries both see it. Of news the app is told how many opened it, never who, and
+nothing at all where it went to fewer than ten people. Where somebody was, or what they
+read it with, is not kept.
+
+What every member has to know is another matter: its app is told when it has gone to
+each of them. For one with a day to be read by, that is sooner for some than for others,
+by how often each hears from you.
+
+## What somebody else wrote
+
+A letter, or a message that came in, is shown in a frame where nothing in it runs,
+and nothing it links to is fetched: whoever sent it cannot tell that it was opened.
+What came with a message can only be saved, not opened here.
+
+## How long it is kept
+
+400 days from when it was settled, or `FG_DELIVERY_RETENTION_DAYS`. Mail that came
+in goes after as long, from when it did.

@@ -1,0 +1,110 @@
+# Mailing lists
+
+An app posts a `Mailing` to `/api/v1alpha1/mailings`: the same letter to many
+people, one email each.
+
+```json
+{
+  "apiVersion": "delivery.fairgarden.org/v1alpha1",
+  "kind": "Mailing",
+  "spec": {
+    "recipients": [
+      { "account": "5f0c…", "values": { "firstName": "Rosa" } },
+      { "account": "91ab…", "values": { "firstName": "Sam" } }
+    ],
+    "from": { "name": "Membership Committee", "mailbox": "news" },
+    "subject": "Spring news",
+    "html": "<!doctype html>… <p>Dear {{firstName}},</p> …",
+    "text": "Dear {{firstName}}, …",
+    "category": "CanWait",
+    "digest": { "summary": "Seeds, compost, and a party.", "url": "https://members.11th.garden/news/spring" },
+    "campaign": "Spring 2027",
+    "trackOpens": true,
+    "idempotencyKey": "news-2027-04"
+  }
+}
+```
+
+The answer comes once everybody's is kept, and before any is sent. They go out a
+few each second, after whatever is for one person, so a sign-in code never waits
+behind a newsletter. See [the queue](/overview/queue).
+
+This one is news, so it goes [as often as each person likes](/overview/digests), with
+a digest version for whoever gets one. Without a `category` it goes to everybody at
+once.
+
+It is by email only, to 5,000 people at most, and to nobody twice. On Vercel one
+request is 4.5 MB at most, so a long list with long values is more than one
+mailing.
+
+## The list
+
+It is the app's. The app says who each time, by their accounts, and is never told an
+address. Nothing here keeps a list for the next time. News can go to every member each
+time: whoever would rather not have it is left out here.
+
+## What is each person's own
+
+`{{firstName}}` is that person's value by that name, in the subject, the HTML, the
+text, `digest`, and `unsubscribe`. In HTML it goes in as the words it is, never as HTML.
+Where somebody has no value for it, the mailing is refused and goes to nobody.
+
+A value that lets somebody in is named in `secretValues`. It is blacked out in what
+is kept, as [any secret](/overview/sending#secrets) is.
+
+## Unsubscribing
+
+News has [a way to get less of it](/overview/digests#less-often-or-not-at-all) put in
+it here, so an app gives none.
+
+For a list of the app's own, whose email goes at once, `unsubscribe` is the app's
+address for that person to leave it. Gmail
+and Yahoo show a button for it with the email, and send it a `POST` with
+`List-Unsubscribe=One-Click` when somebody presses that. Take them off the
+list then, and ask nothing more of them: no signing in, and no second page.
+
+Gmail and Yahoo ask for one of whoever sends to many. Put a link in the letter as
+well. Leave both out of a notice every member is to get, such as one of a meeting.
+A single `Delivery` can have one too.
+
+## Links
+
+They are sent as the app wrote them. An app that wants to know who followed one
+writes a link of its own for each person, with a value in it, and sends them on
+from there. Turn off click tracking at Resend or Amazon SES, which would write
+every link over with one of theirs.
+
+## Whether it was opened
+
+With `trackOpens`, a picture of one dot is put at the end of each email as it is
+sent, and `status.openedAt` is when it was first loaded. It is in nothing that is
+kept, so whoever looks after deliveries can read a letter without it counting. Only
+the time is written down: not where they were, nor what with.
+
+It is a rough count. Some mail programs load no pictures, and Apple Mail loads them
+all before anybody looks. Someone who opened one is not sure to have read it, and
+someone who did not may have. A single `Delivery` can ask for it as well.
+
+Of news it is only said how many opened it, in `status.opened`, and only of a mailing to
+ten people or more. Who did would say who gets each thing as it comes, so a single
+`Delivery` of news cannot ask.
+
+## What became of it
+
+`GET /mailings/{name}` says how many people each thing is so of:
+
+```json
+{ "status": { "total": 312, "waiting": 40, "sent": 12, "delivered": 251, "failed": 9, "cancelled": 0, "opened": 118 } }
+```
+
+For news there is `total` and `handled` alone: how many are seen to, whatever each of
+them chose. With ten people or more, `cancelled` is how many it was kept from by whoever
+looks after deliveries. What did not arrive is theirs to see to, on the page of the
+mailing.
+
+`GET /mailings/{name}/deliveries` has each person's, a hundred at a time. For a list
+of the app's own, take whoever has `Bounced` or `Complained` off it: a provider stops sending for
+whoever keeps writing to them.
+
+_Mailings_ shows the same to whoever looks after deliveries. They can stop one that
+is still going out, and mail it to whom it did not reach.
