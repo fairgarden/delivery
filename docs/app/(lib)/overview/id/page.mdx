@@ -33,8 +33,8 @@ whether that app may write to people that way, and shows each person which did.
 | --- | --- |
 | 200 | A name, and what that way of going needs |
 | 403, a `Status` with `Forbidden` | The documents do not let that app, or its proof is no good. The delivery fails, with `NotAllowed` |
-| 404, a `Status` with `NotFound` | Nobody has that account. It fails, with `NoAccount` |
-| Anything else | It is asked again later, for three days |
+| 404, a `Status` with `NotFound` and `details.kind` `accounts` | Nobody has that account. It fails, with `NoAccount` |
+| Anything else, such as a 404 without that | It is asked again later, for three days |
 
 What that way of going needs is no more than this:
 
@@ -58,8 +58,9 @@ members.
 | A letter | As it comes, to know that there is an address, and each time its envelope is opened |
 | News, and what every member has to know | As it comes, to know that its app may write to them, and as their digest goes |
 
-A digest is several apps' news in one email, so it goes on the proof among them that is
-good for longest.
+A digest is several apps' news in one email, so it is asked with a proof of each app's.
+Where one of them may not write to them any more, what it wrote fails with `NotAllowed`,
+and the rest goes without it, in the next digest put together: minutes later.
 
 ## The id service's own email
 

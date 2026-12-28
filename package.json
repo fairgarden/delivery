@@ -143,8 +143,14 @@
         "example": "example-delivery"
       },
       "RESEND_API_KEY": {
-        "description": "Sends email through Resend; its Vercel integration sets this. Without it, or one of the two below, no email is sent.",
-        "sensitive": true
+        "description": "Sends email through Resend; its Vercel integration sets this. Without it, or one of the two below, no email is sent: no code to sign in with either, as the id service sends those through here.",
+        "required": "production",
+        "sensitive": true,
+        "unless": [
+          "FG_DELIVERY_SMTP_URL",
+          "FG_DELIVERY_SES_REGION",
+          "FG_DELIVERY_MOCK_EMAIL"
+        ]
       },
       "FG_DELIVERY_SMTP_URL": {
         "description": "Sends email through an SMTP server instead, whichever else is set.",

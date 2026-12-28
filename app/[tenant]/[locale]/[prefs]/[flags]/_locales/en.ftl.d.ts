@@ -584,7 +584,7 @@ export interface Messages {
   ReasonNoAccount: Message<Record<never, never>>
   /**
    * ```ftl
-   * reason-not-reached = It was tried several times, and could not be sent.
+   * reason-not-reached = It could not be sent in time.
    * ```
    */
   ReasonNotReached: Message<Record<never, never>>

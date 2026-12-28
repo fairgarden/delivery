@@ -268,7 +268,8 @@ export const sweep = async (): Promise<void> => {
   sweptAt = Date.now()
   const database = await db()
   const keptSince = new Date(Date.now() - getConfig().retentionDays * DAY_MS)
-  const settled = and(inArray(deliveries.phase, ['Sent', 'Delivered', 'Failed', 'Cancelled']), lt(deliveries.updatedAt, keptSince))
+  // A preview may have the site's database, and keeps things for as long as it is told itself, with its files somewhere else: so it lets go of nothing but its own.
+  const settled = and(inArray(deliveries.phase, ['Sent', 'Delivered', 'Failed', 'Cancelled']), lt(deliveries.updatedAt, keptSince), ...(isPreview() ? [ofThisOne()] : []))
   // Some at a time, each once its files are gone; and of more than there is time for, the rest the next day.
   for (let round = 0; round < 40; round++) {
     const old = await database.select({ tenant: deliveries.tenant, id: deliveries.id, files: deliveries.files }).from(deliveries).where(settled).limit(500)
@@ -283,20 +284,23 @@ export const sweep = async (): Promise<void> => {
   const done = await database
     .select({ tenant: mailings.tenant, id: mailings.id, files: mailings.files })
     .from(mailings)
-    .where(and(lt(mailings.createdAt, keptSince), notExists(ofMailing)))
+    .where(and(lt(mailings.createdAt, keptSince), notExists(ofMailing), ...(isPreview() ? [eq(mailings.preview, true)] : [])))
     .limit(500)
   await letGoOf(done.flatMap(({ tenant, id, files }) => files.map((_, place) => fileKey(tenant, id, place))))
   for (const { tenant, id } of done) await database.delete(mailings).where(and(eq(mailings.tenant, tenant), eq(mailings.id, id)))
-  const mail = await database
-    .select({ tenant: incoming.tenant, id: incoming.id, source: incoming.source, objectKey: incoming.objectKey })
-    .from(incoming)
-    .where(lt(incoming.receivedAt, keptSince))
-    .limit(500)
-  // SES's bucket has a rule of its own for how long it keeps anything.
-  await letGoOf(mail.flatMap(({ source, objectKey }) => (source === 'smtp' && objectKey ? [objectKey] : [])))
-  for (const { tenant, id } of mail) await database.delete(incoming).where(and(eq(incoming.tenant, tenant), eq(incoming.id, id)))
-  // Longer than `catchUp` looks back, or what is still in the bucket would come in again.
-  await database.delete(readMessages).where(lt(readMessages.readAt, new Date(keptSince.getTime() - 30 * DAY_MS)))
+  // What came in is the site's, and none of it a preview's.
+  if (!isPreview()) {
+    const mail = await database
+      .select({ tenant: incoming.tenant, id: incoming.id, source: incoming.source, objectKey: incoming.objectKey })
+      .from(incoming)
+      .where(lt(incoming.receivedAt, keptSince))
+      .limit(500)
+    // SES's bucket has a rule of its own for how long it keeps anything.
+    await letGoOf(mail.flatMap(({ source, objectKey }) => (source === 'smtp' && objectKey ? [objectKey] : [])))
+    for (const { tenant, id } of mail) await database.delete(incoming).where(and(eq(incoming.tenant, tenant), eq(incoming.id, id)))
+    // Longer than `catchUp` looks back, or what is still in the bucket would come in again.
+    await database.delete(readMessages).where(lt(readMessages.readAt, new Date(keptSince.getTime() - 30 * DAY_MS)))
+  }
   await database.delete(replays).where(lt(replays.expiresAt, new Date()))
 }
 

@@ -47,6 +47,8 @@ export const useWorld = () => {
     asked: [] as { account: string; method: string; by: string }[],
     /** Whether the organization's documents let apps write to people. */
     allows: true,
+    /** Those they let no more, by whose signature it is. */
+    turnsAway: [] as string[],
     /** Until when what an app signs is good, in days. */
     provesFor: 60,
     /** What the id service answers instead, when it is not itself. */
@@ -93,14 +95,14 @@ export const useWorld = () => {
           () => false
         )
         world.asked.push({ account: spec.account, method: spec.method, by: by === id ? 'id' : 'app' })
-        if (!world.idAnswers && (!proven || !world.allows)) {
+        if (!world.idAnswers && (!proven || !world.allows || world.turnsAway.includes(by === id ? 'id' : 'app'))) {
           response.statusCode = 403
           return response.end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
         }
         const kept = world.accounts.get(spec.account)
         response.statusCode = world.idAnswers ?? (kept ? 201 : 404)
         // As the id service says that there is no such thing, whatever that is.
-        const none = { apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound' }
+        const none = { apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', details: { kind: 'accounts', name: spec.account } }
         return response.end(world.idAnswers ? world.idSays : JSON.stringify(kept ? { status: { name: kept.name ?? null, ...(spec.method === 'Email' ? { email: kept.email } : { address: kept.address }) } } : none))
       }
       response.statusCode = 404
@@ -154,7 +156,7 @@ export const useWorld = () => {
   }
 
   /** A request as an app signs it: about a body, or about what it asks for. */
-  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID() }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string } = {}) => {
+  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID(), ahead = 0 }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string; /** How many seconds its clock is ahead of this one. */ ahead?: number } = {}) => {
     const who = by === 'id' ? id : app
     const text = body === undefined ? undefined : JSON.stringify(await proven(body, by))
     const token = await new SignJWT({ digest: digest(about ?? text ?? path.split('?')[0]) })
@@ -162,8 +164,8 @@ export const useWorld = () => {
       .setIssuer(who.url)
       .setAudience(audience)
       .setJti(jti)
-      .setIssuedAt()
-      .setExpirationTime('60s')
+      .setIssuedAt(Math.floor(Date.now() / 1000) + ahead)
+      .setExpirationTime(Math.floor(Date.now() / 1000) + ahead + 60)
       .sign(key ?? who.privateKey)
     return new Request(`${SITE_URL}/api/v1alpha1/${path}`, { method, headers: { host: TENANT, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: text })
   }

@@ -41,7 +41,7 @@ export default async function MailingPage({ params, searchParams }: Props) {
   const { site, place } = await overseerOf(params, `/mailings/${encodeURIComponent(id)}`)
   const found = await findMailing(site.tenant, id)
   if (!found) notFound()
-  const { mailing, counts, failed, differs } = found
+  const { mailing, counts, failed, canGoAgain, differs } = found
   const [apps, title, { said: did }] = await Promise.all([appNames(site), LocaleMailings.TheLetter.text(), searchParams])
   const app = apps.get(mailing.service) ?? mailing.service
   const notice = did && Object.hasOwn(SAID, did) ? SAID[did] : undefined
@@ -101,6 +101,10 @@ export default async function MailingPage({ params, searchParams }: Props) {
           {mailing.secretValues.length > 0 ? (
             <p>
               <LocaleMailings.NotReachedSecret />
+            </p>
+          ) : !canGoAgain ? (
+            <p>
+              <LocaleMailings.NotReachedOver />
             </p>
           ) : (
             <form action={sendToRest.bind(null, place, id)}>

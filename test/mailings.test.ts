@@ -166,6 +166,16 @@ describe('whom it did not reach', () => {
     expect((await asked(name)).status).toEqual({ total: 3, waiting: 1, sent: 1, delivered: 0, failed: 0, cancelled: 1 })
   })
 
+  it('is not sent it again once there is nothing left to look them up with, and still says why it did not arrive', async () => {
+    const name = await made({ recipients: [{ account: 'may', values }] })
+    await whatWasLeft()
+    expect(await service.findMailing(TENANT, name)).toMatchObject({ canGoAgain: true })
+    await database.pool.query("update delivery_deliveries set proof_expires_at = now() - interval '1 minute'")
+    expect(await service.findMailing(TENANT, name)).toMatchObject({ canGoAgain: false })
+    expect(await service.sendRest(TENANT, name, 'secretary', 'Email')).toBe(0)
+    expect((await service.findMailing(TENANT, name))!.failed).toMatchObject([{ reason: 'NoAddress' }])
+  })
+
   it('is not sent it another way with something secret in it', async () => {
     const name = await made({ recipients: [{ account: 'may', values }], secretValues: ['token'] })
     await whatWasLeft()

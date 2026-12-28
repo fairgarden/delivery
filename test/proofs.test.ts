@@ -46,6 +46,7 @@ beforeEach(async () => {
   forgetWhatWasLeft()
   world.idAnswers = undefined
   world.allows = true
+  world.turnsAway = []
   world.asked.length = 0
   world.accounts.get('rosa')!.address = { street_address: '422 E 11th St', postal_code: '10009', country: 'US' }
   await database.pool.query('truncate delivery_mailings, delivery_deliveries, delivery_gates, delivery_incoming, delivery_read_messages, delivery_preferences cascade')
@@ -135,6 +136,67 @@ describe('an app the organization’s documents do not let write to people', () 
     const { status } = await (await service.describeRequest(await world.signed('GET', `deliveries/${id}`), segment, id)).json()
     expect(status).toEqual({ phase: 'Handled', method: 'Email' })
   })
+})
+
+describe('a digest with something in it of an app that may not write any more', () => {
+  const required = { ...news, subject: 'The annual meeting', category: 'Required', readBy: new Date(Date.now() + 30 * DAY_MS).toISOString() }
+  const itIsDue = () => database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held'")
+  const digests = async () => (await database.pool.query("select id, phase from delivery_deliveries where category = 'Digest'")).rows
+
+  it.each([
+    ['the one whose signature is good for longest', 60],
+    ['another', 41],
+  ])('goes with what the others wrote, where that is %s', async (_, days) => {
+    const theirs = await made({ ...news, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { days }) } })
+    const meeting = await made({ ...required, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { by: 'id', days: 50 }) } }, 'id')
+    expect([(await rowOf(theirs)).phase, (await rowOf(meeting)).phase]).toEqual(['Held', 'Held'])
+    await itIsDue()
+    expect(await service.gather(TENANT)).toBe(1)
+    world.turnsAway = ['app']
+    await database.pool.query('truncate delivery_mock_messages')
+    await service.work(TENANT)
+    // Nobody had it, and it is put together again without that.
+    expect([await digests(), await service.mailbox()]).toEqual([[], []])
+    expect(await rowOf(theirs)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+    expect(await rowOf(meeting)).toMatchObject({ phase: 'Held', reason: null })
+    expect(await service.gather(TENANT)).toBe(1)
+    await service.work(TENANT)
+    expect(await digests()).toMatchObject([{ phase: 'Sent' }])
+    expect(await rowOf(meeting)).toMatchObject({ phase: 'Sent' })
+    const [{ html }, ...more] = await service.mailbox()
+    expect(more).toEqual([])
+    expect(html).toContain('The annual meeting')
+    expect(html).not.toContain('Your dues')
+  })
+
+  it('does not go where nobody in it may', async () => {
+    const id = await made(news)
+    await itIsDue()
+    await service.gather(TENANT)
+    world.allows = false
+    await service.work(TENANT)
+    expect(await service.gather(TENANT)).toBe(0)
+    expect([await digests(), (await rowOf(id)).reason]).toEqual([[], 'NotAllowed'])
+  })
+})
+
+it('asks after nobody for news that they turned off: they are shown who had something sent to them', async () => {
+  await service.saveChoices(TENANT, 'rosa', 'rosa', { often: 'Never', method: 'Email', groups: [], tags: [] })
+  expect(await rowOf(await made(news))).toMatchObject({ phase: 'Cancelled', reason: 'Unwanted' })
+  expect(world.asked).toEqual([])
+})
+
+it('waits where the id service does not know the site, which says nothing of the person', async () => {
+  world.idAnswers = 404
+  world.idSays = JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', message: 'There is no such site.' })
+  const id = await made()
+  world.idSays = '{}'
+  expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', reason: null })
+})
+
+it('takes a request from an app whose clock is a little ahead, once, and none that is further', async () => {
+  const from = async (ahead: number, jti: string) => (await service.takeRequest(await world.signed('POST', 'deliveries', { spec: { recipient: { account: 'rosa' }, ...letter } }, { ahead, jti }), segment)).status
+  expect([await from(3, 'a-1'), await from(3, 'a-1'), await from(30, 'a-2')]).toEqual([201, 401, 401])
 })
 
 it('is asked as news comes, also right after the id service was away', async () => {

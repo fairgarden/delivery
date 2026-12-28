@@ -4,7 +4,7 @@ import type { z } from 'zod'
 import { API_VERSION, DeliveryRequest, failure, MailingRequest, NO_STORE, wrongWith } from './api.ts'
 import { NotCensored } from './censor.ts'
 import { accept, asObject, findDelivery, letGoOfOver, NoSuchMessage, NotTheSame, sweep } from './deliveries.ts'
-import { getConfig } from './config.ts'
+import { isPreview } from './config.ts'
 import { gatherDue, letGoOfLate } from './digests.ts'
 import { messageFor, messagesFor, passOnAll } from './handoff.ts'
 import { catchUp, fileOf } from './incoming.ts'
@@ -53,7 +53,7 @@ export const seeToTheRest = (site: Site | undefined): void =>
       }),
       each(letGoOfOver),
       // What comes in is no preview's either: that would take it from under the site, and have it go to apps that are being worked on.
-      ...(getConfig().email.isReal
+      ...(!isPreview()
         ? [
             each(async () => {
               await each(lookForMail)

@@ -138,6 +138,14 @@ export const isLeftToThem = async (attempt: Attempt, delivery: Delivery): Promis
   })
 }
 
+/** Whether news is something that whoever it is for would rather not have, as they say now. */
+export const isUnwanted = async (delivery: Delivery): Promise<boolean> => {
+  const { tenant, account, category } = delivery
+  if (!account || category !== 'CanWait') return false
+  const [choices, paper] = await Promise.all([choicesOf(tenant, account), paperDigestsOf(tenant)])
+  return planFor(delivery, choices, { now: new Date(), paper }).go === 'nowhere'
+}
+
 /** What is held for somebody, and in no digest yet. */
 export const heldFor = async (tx: Executor, tenant: string, account: string): Promise<{ attempt: Attempt; delivery: Delivery }[]> => {
   const found = await tx

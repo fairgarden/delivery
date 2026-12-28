@@ -85,8 +85,9 @@ export const contactOf = async (site: Site, { account, proof, proofExpiresAt }: 
   }
   // In as many words: an id service that has no such thing to ask answers 404 too, and whatever stands before it may answer 403, and neither is a reason to give up on anybody.
   if (response.status === 404 || response.status === 403) {
-    const { kind, reason } = (await response.json().catch(() => ({}))) as { kind?: string; reason?: string }
-    if (kind === 'Status' && response.status === 404 && reason === 'NotFound') return undefined
+    const { kind, reason, details } = (await response.json().catch(() => ({}))) as { kind?: string; reason?: string; details?: { kind?: string } }
+    // It says the same of a site it does not know, which is for whoever set that up to see to.
+    if (kind === 'Status' && response.status === 404 && reason === 'NotFound' && details?.kind === 'accounts') return undefined
     if (kind === 'Status' && response.status === 403 && reason === 'Forbidden') throw new NotAllowed()
   }
   // Nothing of what it said: it may quote whom it was asked about.

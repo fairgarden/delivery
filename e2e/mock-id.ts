@@ -91,7 +91,7 @@ const sayWhere = async (request: http.IncomingMessage, response: http.ServerResp
   const by = decodeJwt(spec.proof).iss === ISSUER ? { url: ISSUER, key: own } : app
   await jwtVerify(spec.proof, await importJWK(published(by.key), 'ES256'), { issuer: by.url, audience: ISSUER, typ: 'fg-recipient+jwt', subject: spec.account, maxTokenAge: '60d' })
   if (spec.account.startsWith('barred')) return response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
-  if (spec.account.startsWith('gone')) return response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound' }))
+  if (spec.account.startsWith('gone')) return response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', details: { kind: 'accounts' } }))
   // One who has an address when a letter comes for them, and has taken it out by the time somebody opens the envelope.
   const hasMoved = spec.account.startsWith('moved') && lookedUp.has(spec.account)
   lookedUp.add(spec.account)

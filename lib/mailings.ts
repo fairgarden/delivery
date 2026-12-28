@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, gt, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { API_VERSION, PageUrl, Subject, UnsubscribeUrl, type MailingSpec } from './api.ts'
 import { has, SHORTEST_SECRET } from './censor.ts'
 import { isPreview } from './config.ts'
+import { canLookUp } from './contacts.ts'
 import { db, type Executor } from './db.ts'
 import { addressesIn, MOST_DIGEST_HTML, readDigestHtml } from './digest-html.ts'
 import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, ofThisOne, sealUp, type Listed, type Mailing } from './deliveries.ts'
@@ -272,19 +273,25 @@ const mailingAt = async (tenant: string, id: string, service?: string): Promise<
 }
 
 /** One, as a page has it, with whom it did not reach. */
-export const findMailing = async (tenant: string, id: string): Promise<{ mailing: Mailing; counts: Counts; failed: Listed[]; /** Whether it says something else to each of them. */ differs: boolean } | undefined> => {
+export const findMailing = async (tenant: string, id: string): Promise<{ mailing: Mailing; counts: Counts; failed: Listed[]; /** Whether any of those can still be looked up, for it to go again. */ canGoAgain: boolean; /** Whether it says something else to each of them. */ differs: boolean } | undefined> => {
   const mailing = await mailingAt(tenant, id)
   if (!mailing) return undefined
-  const [counts, failed] = await Promise.all([
+  const database = await db()
+  const [counts, failed, [again]] = await Promise.all([
     countsOf(tenant, [id]),
-    (await db())
+    database
       .select(LISTED)
       .from(deliveries)
       .where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), didNotReach))
       .orderBy(asc(deliveries.recipientName), asc(deliveries.id))
       .limit(100),
+    database
+      .select({ id: deliveries.id })
+      .from(deliveries)
+      .where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), didNotReach, isNotNull(deliveries.proof), gt(deliveries.proofExpiresAt, new Date())))
+      .limit(1),
   ])
-  return { mailing: byName(mailing), counts: counts.get(id) ?? NONE, failed, differs: holesIn(mailing.subject, mailing.html).size > 0 }
+  return { mailing: byName(mailing), counts: counts.get(id) ?? NONE, failed, canGoAgain: again !== undefined, differs: holesIn(mailing.subject, mailing.html).size > 0 }
 }
 
 /** Fewer than this, and how many did something says who. Of those the id service has a name for: an app can put in as many as it likes who do not exist. */
@@ -389,15 +396,15 @@ export const stop = async (tenant: string, id: string, by: string): Promise<numb
 /** Whom it did not reach: held on to until what becomes of theirs is written down. */
 const notReached = (tx: Executor, tenant: string, id: string) =>
   tx
-    .select({ id: deliveries.id, account: deliveries.account, censored: deliveries.censored, method: deliveries.method })
+    .select({ id: deliveries.id, account: deliveries.account, censored: deliveries.censored, method: deliveries.method, proof: deliveries.proof, proofExpiresAt: deliveries.proofExpiresAt })
     .from(deliveries)
     .where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), didNotReach))
     .for('update')
 
-/** Have it go again to everybody it did not reach, that way or another. Not with secrets in it, as for any other. */
+/** Have it go again to everybody it did not reach, that way or another. Not with secrets in it, nor to anybody there is nothing left to look up with, as for any other. */
 export const sendRest = async (tenant: string, id: string, by: string, method: Method): Promise<number> =>
   (await db()).transaction(async (tx) => {
-    const rest = (await notReached(tx, tenant, id)).filter(({ account, censored }) => account !== null && !censored)
+    const rest = (await notReached(tx, tenant, id)).filter((one) => one.account !== null && !one.censored && canLookUp(one))
     await inBatches(rest, async (some) => {
       await tx.insert(attempts).values(some.map((one) => ({ tenant, id: randomUUID(), deliveryId: one.id, method, phase: 'Waiting' as const, bulk: true, nextTryAt: sql`now()` })))
       await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method, expiresAt: null, updatedAt: sql`now()` }).where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, some.map((one) => one.id))))

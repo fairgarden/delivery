@@ -140,7 +140,7 @@ with, whose other half is at the app's `/auth/jwks`. The two share no secret.
 | --- | --- |
 | Header | `typ` is `fg-delivery+jwt` |
 | `iss`, `aud` | The app's URL, and this service's, for this site |
-| `iat`, `exp`, `jti` | For two minutes at most, and once |
+| `iat`, `exp`, `jti` | For two minutes at most, and once. The app's clock may be 5 seconds off |
 | `digest` | The SHA-256 of the body, in base64url. For a `GET`, of what comes after `/api/v1alpha1/` |
 
 Which apps there are is the deployment's to say: those mounted beside this one,
