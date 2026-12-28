@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { canLookUp } from './contacts.ts'
 import { db } from './db.ts'
-import { moveTo, ofAttempt, ofDelivery, record, type Attempt, type Delivery } from './deliveries.ts'
+import { moveTo, ofDelivery, record, type Attempt, type Delivery } from './deliveries.ts'
 import { attempts, deliveries } from './schema.ts'
 
 /**
@@ -26,14 +26,22 @@ export const proofsIn = async ({ tenant, id }: Pick<Delivery, 'tenant' | 'id'>):
   return [...best.values()].sort((one, other) => other.proofExpiresAt.getTime() - one.proofExpiresAt.getTime())
 }
 
-/** Have what these apps wrote fail, and the rest go in another digest. False where this one is somebody else's to see to by now, or went once already: then it is as it was. */
-export const putBack = async (attempt: Attempt, digest: Delivery, refused: readonly string[]): Promise<boolean> =>
+/**
+ * Have what these apps wrote fail, and the rest go in another digest. A digest
+ * that did not arrive and was sent again can be taken apart as well, as nobody
+ * has it. False, with nothing changed, where this one is somebody else's to see
+ * to by now, or they have had it: it is not to go like this all the same.
+ * `phase` is where whoever asks left it: a letter waits for a person.
+ */
+export const putBack = async (attempt: Attempt, digest: Delivery, refused: readonly string[], phase: 'Sending' | 'Waiting' = 'Sending'): Promise<boolean> =>
   (await db()).transaction(async (tx) => {
     const { tenant, id } = digest
     // The digest before what is in it, and each delivery before its attempt, as everywhere.
     await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(digest)).for('update')
     const tried = await tx.select({ id: attempts.id, phase: attempts.phase, tries: attempts.tries }).from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id))).for('update')
-    if (tried.length !== 1 || tried[0].phase !== 'Sending' || tried[0].tries !== attempt.tries) return false
+    const ours = tried.find((one) => one.id === attempt.id)
+    if (ours?.phase !== phase || ours.tries !== attempt.tries) return false
+    if (tried.some((one) => one !== ours && one.phase !== 'Cancelled' && one.phase !== 'Failed')) return false
     const items = await tx
       .select({ attempt: attempts, delivery: { tenant: deliveries.tenant, id: deliveries.id, service: deliveries.service } })
       .from(deliveries)
@@ -49,8 +57,7 @@ export const putBack = async (attempt: Attempt, digest: Delivery, refused: reado
       await moveTo(tx, item.attempt, { phase: 'Failed', reason: 'NotAllowed' })
       await record(tx, item.delivery, 'failed', { method: item.attempt.method })
     }
-    // Nobody had it, and it says what is not to be said: its attempt goes with it.
-    await tx.delete(attempts).where(ofAttempt(attempt))
+    // Nobody has it, and it says what is not to be said: its attempts go with it.
     await tx.delete(deliveries).where(ofDelivery(digest))
     return true
   })

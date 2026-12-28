@@ -169,6 +169,96 @@ describe('a digest with something in it of an app that may not write any more', 
     expect(html).not.toContain('Your dues')
   })
 
+  const both = async (days: number) => {
+    const theirs = await made({ ...news, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { days }) } })
+    const meeting = await made({ ...required, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { by: 'id', days: 50 }) } }, 'id')
+    await itIsDue()
+    await service.gather(TENANT)
+    await service.work(TENANT)
+    const [{ id }] = await digests()
+    return { theirs, meeting, id }
+  }
+  /** Whoever is asked by, now that one of them may not. */
+  const turnedAway = async () => {
+    world.turnsAway = ['app']
+    world.asked.length = 0
+    await database.pool.query('truncate delivery_mock_messages')
+  }
+  const onPaper = async () => {
+    await service.savePaperDigests(TENANT, 'ana', true)
+    await service.saveChoices(TENANT, 'rosa', 'rosa', { often: 'Monthly', method: 'Mail', groups: [], tags: [] })
+  }
+
+  describe.each([
+    ['the one whose signature is good for longest', 60],
+    ['another', 41],
+  ])('where that is %s', (_, days) => {
+    it('is taken apart as well when somebody sends it again after it came back', async () => {
+      const { theirs, meeting, id } = await both(days)
+      await service.cameOfAttempt(TENANT, (await attemptOf(id)).id, 'bounced')
+      await turnedAway()
+      await service.sendAgain(TENANT, id, 'ana', 'Email')
+      await service.work(TENANT)
+      expect(world.asked.map(({ by }) => by).sort()).toEqual(['app', 'id'])
+      expect([await digests(), await service.mailbox()]).toEqual([[], []])
+      expect(await rowOf(theirs)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+      expect(await rowOf(meeting)).toMatchObject({ phase: 'Held', reason: null })
+    })
+
+    it('has no envelope on paper, and is put together again without that', async () => {
+      await onPaper()
+      const { theirs, meeting, id } = await both(days)
+      const site = service.siteOf(TENANT)
+      expect(await service.addressNow(site, id, 'ana')).toMatchObject({ name: 'Rosa Ortiz' })
+      await turnedAway()
+      expect(await service.addressNow(site, id, 'ana')).toBe('put-back')
+      expect(await service.addressNow(site, id, 'ana')).toBeUndefined()
+      expect(await rowOf(theirs)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+      expect(await rowOf(meeting)).toMatchObject({ phase: 'Held', reason: null })
+      await service.gather(TENANT)
+      await service.work(TENANT)
+      const [again] = await digests()
+      expect(await service.addressNow(site, again.id, 'ana')).toMatchObject({ name: 'Rosa Ortiz' })
+      const letter = await service.letterOf(TENANT, again.id, 'ana')
+      expect(letter!.html).toContain('The annual meeting')
+      expect(letter!.html).not.toContain('Your dues')
+    })
+
+    it('does not go by email in place of a letter with that in it either', async () => {
+      await onPaper()
+      const { theirs, meeting, id } = await both(days)
+      await turnedAway()
+      await service.sendAgain(TENANT, id, 'ana', 'Email')
+      await service.work(TENANT)
+      expect(await service.mailbox()).toEqual([])
+      expect((await rowOf(theirs)).reason).toBe('NotAllowed')
+      expect(await rowOf(meeting)).toMatchObject({ phase: 'Held', reason: null })
+    })
+  })
+
+  it('is not sent by a process that another took it from', async () => {
+    const theirs = await made(news)
+    await made({ ...required, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { by: 'id' }) } }, 'id')
+    await itIsDue()
+    await service.gather(TENANT)
+    await turnedAway()
+    // While the id service is asked, the other has put it back.
+    const push = world.asked.push.bind(world.asked)
+    let isTaken: Promise<unknown> | undefined
+    world.asked.push = (...asked) => {
+      isTaken ??= database.pool.query("update delivery_deliveries set digest_id = null where category <> 'Digest'").then(() => database.pool.query("delete from delivery_deliveries where category = 'Digest'"))
+      return push(...asked)
+    }
+    try {
+      await service.work(TENANT)
+      await isTaken
+    } finally {
+      Reflect.deleteProperty(world.asked, 'push')
+    }
+    expect(await service.mailbox()).toEqual([])
+    expect(await rowOf(theirs)).toMatchObject({ phase: 'Held' })
+  })
+
   it('does not go where nobody in it may', async () => {
     const id = await made(news)
     await itIsDue()
@@ -214,6 +304,32 @@ it('is tried again where whatever stands before the id service says no', async (
   const id = await made()
   world.idSays = '{}'
   expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', reason: null })
+})
+
+describe('what an app signed for something in a digest', () => {
+  it('is kept for as long as the digest can still go again, and no longer', async () => {
+    const id = await made(news)
+    await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held'")
+    await service.gather(TENANT)
+    await service.work(TENANT)
+    const kept = async () => (await database.pool.query('select count(proof)::int as n from delivery_deliveries')).rows[0].n
+    const { db } = service
+    expect([(await rowOf(id)).phase, await kept()]).toEqual(['Sent', 2])
+    await database.pool.query("update delivery_deliveries set updated_at = now() - interval '8 days'")
+    await service.forgetProofs(await db())
+    await service.forgetProofs(await db())
+    expect(await kept()).toBe(0)
+  })
+
+  it('is let go as soon as they have it', async () => {
+    await made(news)
+    await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held'")
+    await service.gather(TENANT)
+    await service.work(TENANT)
+    const [{ id }] = (await database.pool.query("select id from delivery_deliveries where category = 'Digest'")).rows
+    await service.cameOfAttempt(TENANT, (await attemptOf(id)).id, 'delivered')
+    expect((await database.pool.query('select count(proof)::int as n from delivery_deliveries')).rows).toEqual([{ n: 0 }])
+  })
 })
 
 describe('where people are', () => {

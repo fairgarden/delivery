@@ -157,7 +157,8 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
         if (found === 'NotAllowed') refused.push(service)
         else known ??= found
       }
-      if (refused.length > 0 && (await putBack(attempt, delivery, refused))) return
+      // One that cannot be taken apart does not go either: it has words in it that are not to be said. Where another process has it by now, this changes nothing.
+      if (refused.length > 0) return (await putBack(attempt, delivery, refused)) ? undefined : is({ phase: 'Failed', reason: 'NotAllowed' }, 'failed')
     }
     known ??= await look(delivery.account)
     if (known === 'Unavailable') return again(attempt, delivery)

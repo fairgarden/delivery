@@ -11,11 +11,12 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     else process.env[name] = value
   }
   vi.resetModules()
-  const [api, incoming, handoff, deliveries, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files, preview] = await Promise.all([
+  const [api, incoming, handoff, deliveries, addressNow, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files, preview] = await Promise.all([
     import('@fairgarden/delivery/lib/deliveries-api'),
     import('@fairgarden/delivery/lib/incoming'),
     import('@fairgarden/delivery/lib/handoff'),
     import('@fairgarden/delivery/lib/deliveries'),
+    import('@fairgarden/delivery/lib/address-now'),
     import('@fairgarden/delivery/lib/schema'),
     import('@fairgarden/delivery/lib/db'),
     import('@fairgarden/delivery/lib/client-keys'),
@@ -39,6 +40,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     ...incoming,
     ...handoff,
     ...deliveries,
+    ...addressNow,
     ...email,
     ...mailings,
     ...queue,

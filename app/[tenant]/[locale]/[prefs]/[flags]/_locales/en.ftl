@@ -162,6 +162,9 @@ to-do-lede = Letters to print and take, whatever did not arrive, and mail to rea
 # Email cannot be sent, because nobody has said what through.
 no-email = Email is not being sent
 no-email-note = Nothing here says what to send it through. Whoever set this site up connects Resend, Amazon SES, or a mail server.
+# Somebody opened the envelope for a digest on paper, and one of the apps in it may not write to that person any more.
+put-back = That digest is being put together again
+put-back-note = One of the apps in it can no longer write to them, so what it wrote is left out. The rest, if there is any, is here again in a few minutes. Throw away what you printed of the old one.
 # Email is set up, and does not go out for now. Each has its own reason under it,
 # and then how many wait.
 held-up = Email is not going out right now

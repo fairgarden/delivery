@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notExists, notInArray, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { isPreview } from './config.ts'
 import { db } from './db.ts'
@@ -198,18 +198,20 @@ export const waitsUntil = (readBy: Date, { method, createdAt }: Pick<Delivery, '
  * Have what every member is to have go by itself, where the digest it is in has
  * not gone and would be too late: that is held up, or nobody has mailed it. It
  * goes by email, before anything else that is for many, and is in the digest all
- * the same, which is written. Returns how many went.
+ * the same, which is written. Not where somebody had that digest go again: it is
+ * theirs to see to. Returns how many went.
  */
 export const letGoOfLate = async (): Promise<number> => {
   const database = await db()
   const only = onlySite()
   const digest = alias(deliveries, 'digest')
   const isWritten = and(eq(digest.tenant, deliveries.tenant), eq(digest.id, deliveries.digestId), eq(digest.phase, 'Waiting'))
+  const wentBefore = database.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, digest.tenant), eq(attempts.deliveryId, digest.id), inArray(attempts.phase, ['Failed', 'Cancelled'])))
   const some = await database
     .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
     .from(deliveries)
     .innerJoin(digest, isWritten)
-    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), isNotNull(deliveries.proof), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
+    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), notExists(wentBefore), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), isNotNull(deliveries.proof), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
     .orderBy(deliveries.readBy)
     .limit(2_000)
   let done = 0

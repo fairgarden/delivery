@@ -18,11 +18,11 @@ import { viewerOf, type PageProps } from '@fairgarden/delivery/lib/viewer'
 import { Locale } from './_locales'
 
 /** What waits for whoever looks after deliveries; or, for someone not signed in, the way in; or, for anybody else, whom it is for. */
-export default async function Home({ params, searchParams }: PageProps & { searchParams: Promise<{ error?: string }> }) {
+export default async function Home({ params, searchParams }: PageProps & { searchParams: Promise<{ error?: string; said?: string }> }) {
   const { tenant, locale } = await params
   const place: Place = { tenant, locale }
   const { site, session, overseer, outsider } = await viewerOf(tenant)
-  const { error } = await searchParams
+  const { error, said } = await searchParams
   const failed = <SignInFailed error={error} />
 
   if (outsider) {
@@ -69,6 +69,11 @@ export default async function Home({ params, searchParams }: PageProps & { searc
   return (
     <Page title={<Locale.ToDo />} lede={<Locale.ToDoLede />}>
       {failed}
+      {said === 'put-back' ? (
+        <Alert status="warning" statusLabel={<Locale.StatusWarning />} title={<Locale.PutBack />}>
+          <Locale.PutBackNote />
+        </Alert>
+      ) : null}
       {providerAt(site) ? (
         <HeldUp site={site} />
       ) : (
