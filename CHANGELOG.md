@@ -5,6 +5,7 @@
 - **Breaking:** an app signs that it writes to each person, in `recipient.proof`, and in each of a mailing's `recipients`. The id service tells where somebody is for that signature and this service's own together, and for neither alone ([#2](https://github.com/fairgarden/delivery/pull/2))
 - No address is kept: each is looked up as an email goes, or as an envelope is opened. The app's signature is let go once they have it ([#2](https://github.com/fairgarden/delivery/pull/2))
 - An app that the organization's documents do not let write to people is told so, with the reason `NotAllowed` ([#2](https://github.com/fairgarden/delivery/pull/2))
+- Words on pages and in digests are the same color as the id service's. The line over the bar is the deeper red of this service's logo ([#2](https://github.com/fairgarden/delivery/pull/2))
 
 ## 0.1.0-alpha.0
 

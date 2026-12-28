@@ -13,7 +13,7 @@ import { Locale } from '@fairgarden/delivery/app/_locales'
 import { PageUrl } from './api.ts'
 import type { Words } from './censor.ts'
 import { readDigestHtml, type Block, type Piece } from './digest-html.ts'
-import { GROUND, SCALES } from './ground.ts'
+import { GROUND } from './ground.ts'
 
 /**
  * What a digest says: as an email, the digest version of each thing and where
@@ -135,7 +135,7 @@ export const writeDigest = async ({ name, address, entries, often, on, locale, p
   }
 
   const drawnWith = (brief: boolean): ReactElement => (
-    <Email preview={parts.flatMap(({ items }) => items.map((entry) => entry.title)).join(' · ').slice(0, 200)} title={title} lang={locale} ground={GROUND} {...SCALES}>
+    <Email preview={parts.flatMap(({ items }) => items.map((entry) => entry.title)).join(' · ').slice(0, 200)} title={title} lang={locale} ground={GROUND}>
       <Section density="compact" padding="top">
         <Stack gap={1}>
           <Text type="h2" as="h1">
