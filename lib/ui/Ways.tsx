@@ -34,6 +34,7 @@ const REASON: Record<Reason, ReactNode> = {
   NotFound: <Locale.ReasonNotFound />,
   Expired: <Locale.ReasonExpired />,
   Unreadable: <Locale.ReasonUnreadable />,
+  NotAllowed: <Locale.ReasonNotAllowed />,
   Unwanted: <Locale.ReasonUpToThem />,
 }
 

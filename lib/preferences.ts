@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { db, type Executor } from './db.ts'
-import { moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { FORGOTTEN, moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
 import { asKept, groupKey, oftenOf, planFor, UNTOLD, type Choices, type Plan } from './often.ts'
 import { attempts, deliveries, mailings, people, preferences, type Choice } from './schema.ts'
 import { paperDigestsOf } from './settings.ts'
@@ -114,7 +114,7 @@ export const goBy = async (tx: Executor, attempt: Attempt, delivery: Delivery, p
   await moveTo(tx, attempt, plan.go === 'in-digest' ? { phase: 'Held' } : { phase: 'Cancelled', reason: 'Unwanted' })
   await tx
     .update(deliveries)
-    .set({ heldUntil: plan.go === 'in-digest' ? plan.at : null, ...(account ? { recipientName: calledBefore(tenant, account) } : {}) })
+    .set({ heldUntil: plan.go === 'in-digest' ? plan.at : null, ...(plan.go === 'in-digest' ? {} : FORGOTTEN), ...(account ? { recipientName: calledBefore(tenant, account) } : {}) })
     .where(ofDelivery(delivery))
   if (isNew) await record(tx, delivery, 'held')
 }
@@ -136,6 +136,14 @@ export const isLeftToThem = async (attempt: Attempt, delivery: Delivery): Promis
     await goBy(tx, attempt, delivery, plan)
     return true
   })
+}
+
+/** Whether news is something that whoever it is for would rather not have, as they say now. */
+export const isUnwanted = async (delivery: Delivery): Promise<boolean> => {
+  const { tenant, account, category } = delivery
+  if (!account || category !== 'CanWait') return false
+  const [choices, paper] = await Promise.all([choicesOf(tenant, account), paperDigestsOf(tenant)])
+  return planFor(delivery, choices, { now: new Date(), paper }).go === 'nowhere'
 }
 
 /** What is held for somebody, and in no digest yet. */

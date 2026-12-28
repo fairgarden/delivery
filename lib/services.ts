@@ -59,7 +59,7 @@ export const servicesOf = (site: Site, source: Record<string, string | undefined
 export const REQUEST_TOKEN_TYPE = 'fg-delivery+jwt'
 
 const keys = new Map<string, ReturnType<typeof createRemoteJWKSet>>()
-const keysOf = async (site: Site, { url, isId }: Service) => {
+export const keysOf = async (site: Site, { url, isId }: Service) => {
   const at = isId ? (await serverMetadata(site)).jwks_uri! : `${url}/auth/jwks`
   if (!keys.has(at)) {
     if (keys.size > 200) keys.clear()
@@ -69,6 +69,9 @@ const keysOf = async (site: Site, { url, isId }: Service) => {
 }
 
 export const digestOf = (body: string | Uint8Array): string => createHash('sha256').update(body).digest('base64url')
+
+/** How many seconds an app's clock may be ahead of this one's, or behind it. */
+const CLOCKS_APART = 5
 
 /** What goes with a letter, in base64, and the letter itself, twice: more than `DeliverySpec` takes. */
 const MOST_BYTES = 24 * 1024 * 1024
@@ -88,15 +91,16 @@ export const readSigned = async (site: Site, request: Request, about?: string): 
   const body = about ?? (await atMost(request, MOST_BYTES).text())
   let payload: JWTPayload
   try {
-    ;({ payload } = await jwtVerify(token, await keysOf(site, service), { issuer: service.url, audience: site.url, typ: REQUEST_TOKEN_TYPE, maxTokenAge: '2m', requiredClaims: ['jti', 'exp', 'digest'] }))
+    ;({ payload } = await jwtVerify(token, await keysOf(site, service), { issuer: service.url, audience: site.url, typ: REQUEST_TOKEN_TYPE, maxTokenAge: '2m', clockTolerance: CLOCKS_APART, requiredClaims: ['jti', 'exp', 'digest'] }))
   } catch {
     return undefined
   }
   // What it signed is what came: a token for one delivery says nothing of another.
   if (payload.digest !== digestOf(body)) return undefined
+  // For as long as it would be taken, which is that much longer than it says.
   const [first] = await (await db())
     .insert(replays)
-    .values({ tenant: site.tenant, id: `${service.url} ${payload.jti}`, expiresAt: new Date(payload.exp! * 1000) })
+    .values({ tenant: site.tenant, id: `${service.url} ${payload.jti}`, expiresAt: new Date((payload.exp! + CLOCKS_APART) * 1000) })
     .onConflictDoNothing()
     .returning({ id: replays.id })
   return first ? { service, body } : undefined

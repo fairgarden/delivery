@@ -155,7 +155,7 @@ describe('what is due', () => {
   it('waits for no other deployment’s turn, where each serves one site from the same database', async () => {
     await through({ FG_TENANT: OTHER, FG_DELIVERY_URL: `https://${OTHER}` })
     const { DeliverySpec } = await import('@fairgarden/delivery/lib/api')
-    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: '', isId: false }, DeliverySpec.parse({ recipient: { account: 'rosa' }, ...letter }))
+    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: world.app.url, isId: false }, DeliverySpec.parse({ recipient: { account: 'rosa', proof: await world.proofFor('rosa') }, ...letter }))
     expect(await service.gates.takeTurn()).toBe(true)
     await through({ FG_TENANT: TENANT, FG_DELIVERY_URL: `https://${TENANT}` })
     await mailing(2)
@@ -189,6 +189,59 @@ describe('what is due', () => {
       expect(await attemptOf(other)).toMatchObject({ phase: 'Waiting' })
     } finally {
       await through({ VERCEL_ENV: undefined, VERCEL_URL: undefined })
+    }
+  })
+
+  it('of the site is not held up by what a preview’s provider says to that', async () => {
+    const PREVIEW = { VERCEL_ENV: 'preview', VERCEL_URL: 'delivery-abc.vercel.app', FG_DELIVERY_PREVIEW_EMAIL: 'true' }
+    const none = { VERCEL_ENV: undefined, VERCEL_URL: undefined, FG_DELIVERY_PREVIEW_EMAIL: undefined }
+    try {
+      await through(PREVIEW)
+      answer = says(403, 'invalid_api_key', 'API key is invalid')
+      await send()
+      expect(await gates()).toEqual([{ name: 'preview resend', held_for: 'Account' }])
+      await through(none)
+      answer = GOES
+      await mailing(2)
+      expect(await service.heldUp(service.siteOf(TENANT))).toBeUndefined()
+      expect(await service.work(TENANT)).toBe(2)
+      expect(got).toHaveLength(2)
+    } finally {
+      await through(none)
+    }
+  })
+
+  it.each([
+    ['as it is', {}],
+    ['that sends real email', { FG_DELIVERY_PREVIEW_EMAIL: 'true' }],
+  ])('of what came in, or is kept long enough, is none of a preview’s %s', async (_, more) => {
+    const none = { VERCEL_ENV: undefined, VERCEL_URL: undefined, FG_DELIVERY_PREVIEW_EMAIL: undefined }
+    const { id } = await send()
+    await database.pool.query("update delivery_deliveries set updated_at = now() - interval '9 years'")
+    await database.pool.query('truncate delivery_incoming')
+    await database.pool.query(
+      `insert into delivery_incoming (tenant, id, source_id, service, source, handoff, next_try_at, received_at)
+       values ($1, 'waits', 'waits', 'members', 'resend', 'Waiting', now() - interval '1 minute', now()),
+              ($1, 'long-ago', 'long-ago', 'members', 'resend', 'Taken', null, now() - interval '9 years')`,
+      [TENANT]
+    )
+    const kept = async () => (await database.pool.query('select id, tries::int, handoff from delivery_incoming order by id')).rows
+    try {
+      await through({ VERCEL_ENV: 'preview', VERCEL_URL: 'delivery-abc.vercel.app', ...more })
+      service.seeToTheRest(service.siteOf(TENANT))
+      await whatWasLeft()
+      expect(await kept()).toEqual([
+        { id: 'long-ago', tries: 0, handoff: 'Taken' },
+        { id: 'waits', tries: 0, handoff: 'Waiting' },
+      ])
+      expect(await service.delivery(TENANT, id)).toBeDefined()
+      await through(none)
+      service.seeToTheRest(service.siteOf(TENANT))
+      await whatWasLeft()
+      expect(await kept()).toEqual([{ id: 'waits', tries: 1, handoff: expect.stringMatching(/^(Taken|Waiting)$/) }])
+      expect(await service.delivery(TENANT, id)).toBeUndefined()
+    } finally {
+      await through(none)
     }
   })
 
@@ -338,6 +391,49 @@ describe('what does not go', () => {
     expect(await gates()).toEqual([])
   })
 
+  describe('and is a code that somebody is waiting for', () => {
+    const code = { subject: '481516 is your code', html: '<p>481516</p>', text: '481516', secrets: ['481516'] }
+
+    it.each([
+      ['nothing to send it with', { RESEND_API_KEY: undefined }],
+      ['no address it could be from', { FG_DELIVERY_EMAIL_ADDRESS: undefined }],
+    ])('is said not to have gone where there is %s, and anything else waits for it', async (_, told) => {
+      await through(told)
+      try {
+        const { id, status } = await send(code)
+        expect(status).toMatchObject({ phase: 'Failed', reason: 'NotReached' })
+        expect(await service.delivery(TENANT, id)).toMatchObject({ sealed: null })
+        expect((await send()).status).toMatchObject({ phase: 'Waiting' })
+      } finally {
+        await through()
+      }
+    })
+
+    it.each([
+      ['turns the account away', says(403, 'invalid_api_key', 'API key is invalid')],
+      ['has had enough for the day', says(429, 'daily_quota_exceeded')],
+    ])('is said not to have gone where the provider %s, and does not go later', async (_, why) => {
+      answer = why
+      expect((await send(code)).status).toMatchObject({ phase: 'Failed', reason: 'NotReached' })
+      answer = GOES
+      await later()
+      await service.work(TENANT)
+      expect(got).toEqual([])
+    })
+
+    it('goes a moment later where the provider has a hiccup, and is said not to where that goes on', async () => {
+      answer = says(500, 'application_error')
+      const first = await send(code)
+      expect(first.status).toMatchObject({ phase: 'Waiting' })
+      expect((await send(code)).status).toMatchObject({ phase: 'Failed', reason: 'NotReached' })
+      answer = GOES
+      await later('1 minute')
+      await service.work(TENANT)
+      expect(await attemptOf(first.id)).toMatchObject({ phase: 'Sent' })
+      expect((await send(code)).status).toMatchObject({ phase: 'Sent' })
+    })
+  })
+
   it('for what is wrong with it fails, and holds up nobody else', async () => {
     answer = says(422, 'validation_error', 'Invalid `to` field')
     expect((await send()).status).toMatchObject({ phase: 'Failed', reason: 'Refused' })
@@ -407,8 +503,8 @@ describe('what does not go', () => {
     await send()
     answer = GOES
     const { DeliverySpec } = await import('@fairgarden/delivery/lib/api')
-    const spec = DeliverySpec.parse({ recipient: { account: 'rosa' }, ...letter })
-    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: '', isId: false }, spec)
+    const spec = DeliverySpec.parse({ recipient: { account: 'rosa', proof: await world.proofFor('rosa') }, ...letter })
+    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: world.app.url, isId: false }, spec)
     await service.work(TENANT)
     expect(await service.delivery(OTHER, delivery.id)).toMatchObject({ phase: 'Sent' })
     expect(await service.heldUp(service.siteOf(OTHER))).toBeUndefined()

@@ -67,13 +67,19 @@ included. Have a plan with room for both before sending a long one.
 | The plan's limit for the day or month, a key that is turned away, or a domain that is not verified | Everything it is so of waits, for as long as it takes, and is asked after every few minutes. No email is given up on for it. |
 | The id service does not answer | As for no answer, for that site alone. |
 
+A code or a link that somebody is waiting for does not wait with the rest. Where
+something sent at once, with [`secrets`](/overview/sending#secrets) in it, cannot go
+within a minute, the app is answered `Failed`, with `NotReached`, and it is not sent
+later. The app tells whoever is waiting, and they can ask for another.
+
 While email is held up, _To do_ says so, and why, and how many wait. After its
 `expiresAt` one is not sent, whatever it waited for, and a letter is not to be printed or
 mailed: give one to anything that is of no use late. A letter that was mailed before
 anybody wrote that down here can still be marked as mailed.
 
 A [preview](/overview/testing#previews) sends what it was given itself, and nothing else
-does, though it may have the same database.
+does, though it may have the same database. What holds up its email holds up none of the
+site's, and it leaves alone what came in.
 
 A deployment for one site, with `FG_TENANT`, sends what is for that site alone. Anything
 else waits as it is. Give each deployment

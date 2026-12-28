@@ -60,7 +60,7 @@ export const PHASES = ['Waiting', 'Sending', 'Held', 'Sent', 'Delivered', 'Faile
 export type Phase = (typeof PHASES)[number]
 
 /** Why something did not arrive, for a page to say in words. `Unwanted` is no failure: they would rather not have it. */
-export const REASONS = ['NoAddress', 'NoAccount', 'NotReached', 'Refused', 'Bounced', 'Complained', 'Returned', 'NotFound', 'Expired', 'Unreadable', 'Unwanted'] as const
+export const REASONS = ['NoAddress', 'NoAccount', 'NotReached', 'Refused', 'Bounced', 'Complained', 'Returned', 'NotFound', 'Expired', 'Unreadable', 'NotAllowed', 'Unwanted'] as const
 export type Reason = (typeof REASONS)[number]
 
 /**
@@ -117,8 +117,7 @@ export const people = pgTable(
   {
     tenant: tenant(),
     sub: text('sub').notNull(),
-    /** As of their last sign-in, and only ever one they have verified. */
-    email: text('email'),
+    /** As of their last sign-in. */
     name: text('name'),
     /** A member in good standing, as the members service said at their last sign-in. */
     member: boolean('member').notNull().default(false),
@@ -186,6 +185,13 @@ export const deliveries = pgTable(
     digest: text('digest').notNull(),
     /** Whom it is for, by their account; null where the id service wrote to an address nobody has an account with yet. */
     account: text('account'),
+    /**
+     * What the id service tells where they are by: the app's own signature that it
+     * writes to them, and until when that is good. Of no use without this service's
+     * own key, and let go once there is nothing more to look up. See `proofs.ts`.
+     */
+    proof: text('proof'),
+    proofExpiresAt: at('proof_expires_at'),
     /** What they go by, as the id service had it when this came. */
     recipientName: text('recipient_name'),
     /** Who is writing, as the app says it: "Membership Committee"; and what it is about, which is its address where the app has a domain of its own: `reminders`. */
@@ -260,6 +266,8 @@ export const deliveries = pgTable(
     index('delivery_deliveries_digest').on(table.tenant, table.digestId).where(sql`${table.digestId} is not null`),
     index('delivery_deliveries_campaign').on(table.tenant, table.campaign).where(sql`${table.campaign} is not null`),
     index('delivery_deliveries_tags').using('gin', table.tags),
+    index('delivery_deliveries_proof').on(table.proofExpiresAt).where(sql`${table.proof} is not null`),
+    check('delivery_deliveries_proof_is', sql`(${table.proof} is null) = (${table.proofExpiresAt} is null)`),
   ]
 )
 
@@ -272,9 +280,12 @@ export const attempts = pgTable(
     method: text('method').$type<Method>().notNull(),
     phase: text('phase').$type<Phase>().notNull(),
     reason: text('reason').$type<Reason>(),
-    /** Where it went, as the id service had it then: an email address, or the parts of one that a letter has. */
+    /** Where it is to go, only where nobody has an account there: the id service named the address, or it answers somebody who wrote in. Gone once the email is. */
     email: text('email'),
-    address: jsonb('address').$type<PostalAddress>(),
+    /** What an address it went to can be told by, and not read from: whether whoever answers is who it was for. See `markOf`. */
+    sentTo: text('sent_to'),
+    /** Whether a letter leaves the country, which is another stamp and another way of mailing it. Null for one with no address. */
+    abroad: boolean('abroad'),
     /** What carried an email, and what that calls it: `resend`, and its message ID. */
     provider: text('provider'),
     providerId: text('provider_id'),

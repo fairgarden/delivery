@@ -1,11 +1,8 @@
 # The id service
 
-It knows who people are, and where they get their mail. This service asks it, and
-no app has to.
-
-> [!NOTE]
-> The id service does not answer this yet. Until it does, whatever is for an
-> account waits, and fails after three days.
+It knows who people are, and where they get their mail. This service asks it as
+something goes to them, keeps none of what it says but their name, and no app is told
+any of it.
 
 ## Asking where somebody is
 
@@ -15,18 +12,31 @@ no app has to.
 {
   "apiVersion": "id.fairgarden.org/v1alpha1",
   "kind": "ContactReview",
-  "spec": { "account": "5f0c…", "method": "Mail" }
+  "spec": { "account": "5f0c…", "method": "Mail", "proof": "eyJ0eXAiOiJmZy1yZWNpcGllbnQrand0…" }
 }
 ```
 
-with a token this service signs with its own key: `typ` is
-`fg-contact-review+jwt`, `iss` its client ID, `aud` the issuer, and `sub` the
-account, for a minute and once. Its `method` is the same as the body's.
+It takes two signatures, by two services:
 
-Where nobody has that account the id service answers 404, with a `Status` whose
-`reason` is `NotFound`, and the delivery fails. A 404 without one is a service that
-does not know the question, so it is asked again later, as for any other error.
-Otherwise it answers with a name, and only what that way of going needs:
+- **This service's**, on the request: a token whose `typ` is `fg-contact-review+jwt`,
+  `iss` its client ID, `aud` the issuer, and `sub` the account, for a minute and once.
+  Its `method` is the same as the body's.
+- **The app's**, in `proof`: what [the app signed](/overview/sending#showing-that-you-write-to-them)
+  about this one person, sent on as it came.
+
+So the id service takes nobody's word for whose letter it is. Neither an app nor this
+service can find out where somebody is by itself, and somebody who got into this one
+could look up nobody whom no app is writing to. It asks the organization's documents
+whether that app may write to people that way, and shows each person which did.
+
+| It answers | |
+| --- | --- |
+| 200 | A name, and what that way of going needs |
+| 403, a `Status` with `Forbidden` | The documents do not let that app, or its proof is no good. The delivery fails, with `NotAllowed` |
+| 404, a `Status` with `NotFound` and `details.kind` `accounts` | Nobody has that account. It fails, with `NoAccount` |
+| Anything else, such as a 404 without that | It is asked again later, for three days |
+
+What that way of going needs is no more than this:
 
 | `method` | `status` has |
 | --- | --- |
@@ -38,8 +48,21 @@ Otherwise it answers with a name, and only what that way of going needs:
 `postal_code`, and `country`.
 
 They are not asked for their consent, since the organization is writing to its own
-members. The id service can show them that it was asked, as it does for whatever
-else they share.
+members.
+
+## When it is asked
+
+| | |
+| --- | --- |
+| An email | As it goes, each time it is tried |
+| A letter | As it comes, to know that there is an address, and each time its envelope is opened |
+| News, and what every member has to know | As it comes, to know that its app may write to them, and as their digest goes |
+
+A digest is several apps' news in one email, so it is asked with a proof of each app's.
+Where one of them may not write to them any more, what it wrote fails with `NotAllowed`,
+and the rest goes without it, in the next digest put together: minutes later. So it is
+with one that is sent again, and with a letter, which is asked about as its envelope is
+opened: the first time, as after that it may be in the mail.
 
 ## The id service's own email
 
@@ -54,7 +77,8 @@ service alone may name one:
 }
 ```
 
-An answer to it is for whoever looks after deliveries.
+That address is kept until the email has gone, as there is nobody to ask for it, and
+no longer. An answer to it is for whoever looks after deliveries.
 
 An address in the world can be shown to be somebody's the same way: a letter by
 `Mail`, with a code named as a secret.

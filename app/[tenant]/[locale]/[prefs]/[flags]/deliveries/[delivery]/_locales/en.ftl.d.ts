@@ -124,6 +124,58 @@ export interface Messages {
    */
   SaidBadDateNote: Message<Record<never, never>>
   /**
+   * Why there is no envelope to print.
+   *
+   * ```ftl
+   * said-not-now = Their address cannot be looked up right now
+   * ```
+   */
+  SaidNotNow: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-not-now-note = No address is kept here, and the service that has it does not answer. Try again in a few minutes.
+   * ```
+   */
+  SaidNotNowNote: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-no-address = There is no address to put on it
+   * ```
+   */
+  SaidNoAddress: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-no-address-note = They have taken it out of their account since this came. Ask them for it, or send it another way.
+   * ```
+   */
+  SaidNoAddressNote: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-not-allowed = Their address cannot be looked up for this any more
+   * ```
+   */
+  SaidNotAllowed: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-not-allowed-note = What the app signed to say that it writes to them has run out, or your documents do not let it. If they still need this, the app has to send it again.
+   * ```
+   */
+  SaidNotAllowedNote: Message<Record<never, never>>
+  /**
+   * A digest on paper, of what several apps wrote, whose envelope was opened before one of them was refused.
+   *
+   * ```ftl
+   * said-opened-before = One of the apps in it can no longer write to them
+   * ```
+   */
+  SaidOpenedBefore: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-opened-before-note = If you have mailed it already, mark it as mailed. If you have not, send it another way: it is then put together again, without what that app wrote.
+   * ```
+   */
+  SaidOpenedBeforeNote: Message<Record<never, never>>
+  /**
    * ```ftl
    * said-bad-number = That number will not do
    * ```
@@ -211,7 +263,7 @@ export interface Messages {
   Envelope: Message<Record<never, never>>
   /**
    * ```ftl
-   * envelope-note = Print one, on a business envelope (No. 10) at its actual size, or write it by hand.
+   * envelope-note = Open it for their address, which is looked up as you do and kept nowhere here. Print it on a business envelope (No. 10) at its actual size, or write it by hand.
    * ```
    */
   EnvelopeNote: Message<Record<never, never>>
@@ -222,14 +274,8 @@ export interface Messages {
    */
   OpenEnvelope: Message<Record<never, never>>
   /**
-   * Over the two addresses that go on it.
+   * Over the address that goes on it.
    *
-   * ```ftl
-   * address-to = To
-   * ```
-   */
-  AddressTo: Message<Record<never, never>>
-  /**
    * ```ftl
    * address-from = From
    * ```
@@ -364,8 +410,10 @@ export interface Messages {
    */
   BringItNote: Message<Record<never, never>>
   /**
+   * On a button, which opens an envelope with it on.
+   *
    * ```ftl
-   * bring-it-address = They live here:
+   * bring-it-address = Open Their Address
    * ```
    */
   BringItAddress: Message<Record<never, never>>
@@ -509,6 +557,14 @@ export interface Messages {
    * ```
    */
   AnotherWayFailed: Message<Record<never, never>>
+  /**
+   * The app’s signature has run out, or was let go once they had it.
+   *
+   * ```ftl
+   * another-way-over = It cannot be sent again from here: there is nothing left to look up their address with. If they still need it, the app has to send it again.
+   * ```
+   */
+  AnotherWayOver: Message<Record<never, never>>
   /**
    * ```ftl
    * another-way-secret = There was a code or a link in it that lets somebody in, so it goes to them the way it was meant to, or not at all. They can ask for another.
@@ -712,20 +768,6 @@ export interface Messages {
    * ```
    */
   ActByItself: Message<Record<never, never>>
-  /**
-   * Variables:
-   *   $to (String) - The address it went to.
-   *
-   * ```ftl
-   * went-to = It went to { $to }.
-   * ```
-   */
-  WentTo: Message<{
-    /**
-     * The address it went to.
-     */
-    to: string
-  }>
   /**
    * Variables:
    *   $on (Date) - The day.

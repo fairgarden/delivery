@@ -143,8 +143,14 @@
         "example": "example-delivery"
       },
       "RESEND_API_KEY": {
-        "description": "Sends email through Resend; its Vercel integration sets this. Without it, or one of the two below, no email is sent.",
-        "sensitive": true
+        "description": "Sends email through Resend; its Vercel integration sets this. Without it, or one of the two below, no email is sent: no code to sign in with either, as the id service sends those through here.",
+        "required": "production",
+        "sensitive": true,
+        "unless": [
+          "FG_DELIVERY_SMTP_URL",
+          "FG_DELIVERY_SES_REGION",
+          "FG_DELIVERY_MOCK_EMAIL"
+        ]
       },
       "FG_DELIVERY_SMTP_URL": {
         "description": "Sends email through an SMTP server instead, whichever else is set.",
@@ -172,7 +178,7 @@
         "example": "5"
       },
       "FG_DELIVERY_PREVIEW_EMAIL": {
-        "description": "true has previews send real email. Without it, a preview keeps its email in a mailbox of its own, which only the people of the project can open.",
+        "description": "true has previews send real email, which takes FG_DELIVERY_EMAIL_ADDRESS there too. Without it, a preview keeps its email in a mailbox of its own, which only the people of the project can open: so nobody can sign in on one that is open to everybody.",
         "example": "true"
       },
       "FG_DELIVERY_RESEND_WEBHOOK_SECRET": {

@@ -10,6 +10,31 @@ Opening a delivery is written in its history, with who did. People are writing t
 each other here, so the title of a page never has a subject in it: that would stay
 in the browser's history.
 
+## Where people are
+
+Kept nowhere here. An email address, or the address of a letter, is
+[looked up](/overview/id) as something goes, and is gone once it has. What is kept is
+the signature of the app that writes to them, which the id service tells it for:
+
+| | |
+| --- | --- |
+| Until | They have it, it is set aside, or they would rather not have it |
+| A week after an email went | Where nothing says that it arrived, as it may still come back. What is in a digest keeps its own for as long as that does |
+| 60 days at most | For anything else: then the signature has run out |
+
+It is of no use to anybody without this service's own key. After it is gone nothing can
+be sent again from here, and the app has to ask for it anew.
+
+Whether an answer comes from whoever was written to is told by a mark made of the address
+with `FG_DELIVERY_SECRET`, which cannot be read back. It is of use until that secret has
+been replaced twice.
+
+Three places do have one. Somebody the id service writes to before they have an account is
+kept until that email has gone. A message that came in says who it is from, as in any
+inbox. And on a computer this is being worked on, [the mailbox](/overview/testing) that
+stands in for everybody's has each email as it would have arrived. A provider, such as
+Resend, keeps what it is given by its own rules.
+
 ## What is blacked out
 
 Whatever the app names as [a secret](/overview/sending#secrets). It is blacked out

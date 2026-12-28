@@ -38,6 +38,8 @@ stop-note = Whoever it has gone to already keeps it.
 
 not-reached = Whom it did not reach
 not-reached-secret = There was a code or a link in it that lets somebody in, so it goes to them the way it was meant to, or not at all. They can ask for another.
+# The app’s signatures have run out.
+not-reached-over = It cannot be sent again from here: there is nothing left to look up their addresses with. If they still need it, the app has to send it again.
 by-email = Try Again by Email
 by-mail = Mail It to Them
 by-mail-note = Mailed, each is a letter to print, in the list of what there is to do.

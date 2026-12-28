@@ -3,7 +3,9 @@ import { DeliverySpec, MailingSpec } from '@fairgarden/delivery/lib/api'
 import { writeDigest, type Digest } from '@fairgarden/delivery/lib/digest-email'
 import { addressesIn, readDigestHtml } from '@fairgarden/delivery/lib/digest-html'
 
-const news = { recipient: { account: 'rosa' }, subject: 'Compost', html: '<p>All of it</p>', text: 'All of it', category: 'CanWait' }
+/** Not looked at until it is taken: see `proofs.ts`. */
+const proof = 'a.b.c'
+const news = { recipient: { account: 'rosa', proof }, subject: 'Compost', html: '<p>All of it</p>', text: 'All of it', category: 'CanWait' }
 const url = 'https://members.garden.test/news/compost'
 const wrongWith = (html: string) => DeliverySpec.safeParse({ ...news, digest: { html, url } }).error?.issues.map(({ path, message }) => `${path.join('.')}: ${message}`) ?? []
 
@@ -62,7 +64,7 @@ describe('an app’s own words for a digest', () => {
 
   it('have a place for what is somebody’s own, though never in a picture', () => {
     const { recipient: _, ...letter } = news
-    const mailing = (html: string) => MailingSpec.safeParse({ ...letter, recipients: [{ account: 'rosa', values: { id: '1' } }], digest: { html, url } })
+    const mailing = (html: string) => MailingSpec.safeParse({ ...letter, recipients: [{ account: 'rosa', proof, values: { id: '1' } }], digest: { html, url } })
     expect(mailing('<p>Hello <a href="https://garden.test/{{id}}">{{id}}</a></p>').success).toBe(true)
     expect(mailing('<p>One</p><img src="https://garden.test/{{id}}.gif" alt="" width="1" height="1">').error?.issues[0].message).toMatch(/^A picture is the same for everybody/)
     // One that is not somebody's own is looked at right away.

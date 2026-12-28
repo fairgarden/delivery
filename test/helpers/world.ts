@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { decodeProtectedHeader, jwtVerify, SignJWT, type JWK } from 'jose'
+import { decodeJwt, decodeProtectedHeader, jwtVerify, SignJWT, type JWK } from 'jose'
 import { afterAll, beforeAll } from 'vitest'
 
 /**
@@ -43,8 +43,14 @@ export const useWorld = () => {
   const world = {
     /** Who has an account, and how to reach them. */
     accounts: new Map<string, Kept>(),
-    /** Each time the id service was asked for that, and for what. */
-    asked: [] as { account: string; method: string }[],
+    /** Each time the id service was asked for that, and for what: `by` is the app whose signature came with it. */
+    asked: [] as { account: string; method: string; by: string }[],
+    /** Whether the organization's documents let apps write to people. */
+    allows: true,
+    /** Those they let no more, by whose signature it is. */
+    turnsAway: [] as string[],
+    /** Until when what an app signs is good, in days. */
+    provesFor: 60,
     /** What the id service answers instead, when it is not itself. */
     idAnswers: undefined as number | undefined,
     /** And what it says with that: something of its own, or a page of whatever stands before it. */
@@ -81,12 +87,22 @@ export const useWorld = () => {
       }
       if (request.url === '/jwks') return response.end(JSON.stringify({ keys: [published(id.publicKey, 'id')] }))
       if (request.url === '/api/v1alpha1/contactreviews' && request.method === 'POST') {
-        const { spec } = JSON.parse(await bodyOf(request)) as { spec: { account: string; method: string } }
-        world.asked.push(spec)
+        const { spec } = JSON.parse(await bodyOf(request)) as { spec: { account: string; method: string; proof: string } }
+        // As the id service does: nothing is told of anybody without what an app signed about them itself.
+        const by = decodeJwt(spec.proof).iss === id.url ? id : app
+        const proven = await jwtVerify(spec.proof, by.publicKey, { issuer: by.url, audience: id.url, subject: spec.account, typ: 'fg-recipient+jwt', maxTokenAge: '60d' }).then(
+          () => true,
+          () => false
+        )
+        world.asked.push({ account: spec.account, method: spec.method, by: by === id ? 'id' : 'app' })
+        if (!world.idAnswers && (!proven || !world.allows || world.turnsAway.includes(by === id ? 'id' : 'app'))) {
+          response.statusCode = 403
+          return response.end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
+        }
         const kept = world.accounts.get(spec.account)
         response.statusCode = world.idAnswers ?? (kept ? 201 : 404)
         // As the id service says that there is no such thing, whatever that is.
-        const none = { apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound' }
+        const none = { apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', details: { kind: 'accounts', name: spec.account } }
         return response.end(world.idAnswers ? world.idSays : JSON.stringify(kept ? { status: { name: kept.name ?? null, ...(spec.method === 'Email' ? { email: kept.email } : { address: kept.address }) } } : none))
       }
       response.statusCode = 404
@@ -113,23 +129,50 @@ export const useWorld = () => {
 
   afterAll(() => servers.forEach((server) => server.close()))
 
-  /** A request as an app signs it: about a body, or about what it asks for. */
-  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID() }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string } = {}) => {
+  /** What an app signs so that something can reach somebody. */
+  const proofFor = (account: string, { by = 'app', key, audience = id.url, typ = 'fg-recipient+jwt', days = world.provesFor, at = Date.now() }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; days?: number; at?: number } = {}) => {
     const who = by === 'id' ? id : app
-    const text = body === undefined ? undefined : JSON.stringify(body)
+    return new SignJWT()
+      .setProtectedHeader({ alg: 'ES256', kid: by, typ })
+      .setIssuer(who.url)
+      .setAudience(audience)
+      .setSubject(account)
+      .setJti(randomUUID())
+      .setIssuedAt(Math.floor(at / 1000))
+      .setExpirationTime(Math.floor(at / 1000 + days * 24 * 60 * 60))
+      .sign(key ?? who.privateKey)
+  }
+
+  type Named = { account?: string; proof?: string }
+  /** What is asked for, with a proof for each person it names who has none. */
+  const proven = async (body: unknown, by: 'app' | 'id'): Promise<unknown> => {
+    const spec = (body as { spec?: { recipient?: Named; recipients?: Named[] } } | undefined)?.spec
+    if (!spec || typeof spec !== 'object') return body
+    const prove = async (one: Named) => (typeof one?.account === 'string' && one.account && one.proof === undefined ? { ...one, proof: await proofFor(one.account, { by }) } : one)
+    return {
+      ...(body as object),
+      spec: { ...spec, ...(spec.recipient ? { recipient: await prove(spec.recipient) } : {}), ...(Array.isArray(spec.recipients) ? { recipients: await Promise.all(spec.recipients.map(prove)) } : {}) },
+    }
+  }
+
+  /** A request as an app signs it: about a body, or about what it asks for. */
+  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID(), ahead = 0 }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string; /** How many seconds its clock is ahead of this one. */ ahead?: number } = {}) => {
+    const who = by === 'id' ? id : app
+    const text = body === undefined ? undefined : JSON.stringify(await proven(body, by))
     const token = await new SignJWT({ digest: digest(about ?? text ?? path.split('?')[0]) })
       .setProtectedHeader({ alg: 'ES256', kid: by, typ })
       .setIssuer(who.url)
       .setAudience(audience)
       .setJti(jti)
-      .setIssuedAt()
-      .setExpirationTime('60s')
+      .setIssuedAt(Math.floor(Date.now() / 1000) + ahead)
+      .setExpirationTime(Math.floor(Date.now() / 1000) + ahead + 60)
       .sign(key ?? who.privateKey)
     return new Request(`${SITE_URL}/api/v1alpha1/${path}`, { method, headers: { host: TENANT, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: text })
   }
 
   return Object.assign(world, {
     signed,
+    proofFor,
     /** Have the app check what it is given by the keys this service publishes. */
     trusts: (keys: () => Promise<{ keys: JWK[] }>) => void (keysOf = keys),
   })

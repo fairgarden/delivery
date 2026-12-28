@@ -7,7 +7,7 @@ import { ClientProvider } from '@fairgarden/design/utils/ClientProvider'
 import { DocumentHead } from '@fairgarden/design/utils/document'
 import { countDigests } from '@fairgarden/delivery/lib/deliveries'
 import { providerAt } from '@fairgarden/delivery/lib/email'
-import { GROUND, SCALES } from '@fairgarden/delivery/lib/ground'
+import { GROUND } from '@fairgarden/delivery/lib/ground'
 import { href, idHref, type Place } from '@fairgarden/delivery/lib/href'
 import { takesMail } from '@fairgarden/delivery/lib/incoming'
 import { indicators } from '@fairgarden/delivery/lib/indicators'
@@ -15,7 +15,6 @@ import { countMailings } from '@fairgarden/delivery/lib/mailings'
 import { brandOf } from '@fairgarden/delivery/lib/site-brand'
 import { isAnyTogether } from '@fairgarden/delivery/lib/together'
 import { Frame } from '@fairgarden/delivery/lib/ui/Frame'
-import ink from '@fairgarden/delivery/lib/ui/ink.module.css'
 import { viewerOf } from '@fairgarden/delivery/lib/viewer'
 
 import { Locale, LocaleProvider } from './_locales'
@@ -65,12 +64,12 @@ export default indicators.layout(async ({ children, params, locale, prefs }) => 
   return (
     // The ground is on <html> too, for what is outside the body: the gutter
     // the scrollbar has to itself, and past the end of the page.
-    <LocaleProvider.Html className={ink.ink} locale={locale} data-theme={prefs.theme} data-ground={GROUND} data-scroll-behavior="smooth">
+    <LocaleProvider.Html locale={locale} data-theme={prefs.theme} data-ground={GROUND} data-scroll-behavior="smooth">
       <head>
         {/* Text is as large as the device is set to make it, Apple's included. */}
         <DocumentHead />
       </head>
-      <Ground preset={GROUND} {...SCALES} render={<body />}>
+      <Ground preset={GROUND} render={<body />}>
         <ClientProvider locale={locale}>
           <Frame
             brand={await brandOf(site, place)}

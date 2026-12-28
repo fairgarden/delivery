@@ -11,19 +11,19 @@ import { Input } from '@fairgarden/design/forms/input'
 import { RecordHeaderFact } from '@fairgarden/design/page/record-header'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { isPreview } from '@fairgarden/delivery/lib/config'
-import { canGoAgain, canPrint, canTakeBack, findDelivery, isPaper, isUpToThem, listedIn, mayHaveGone, wasRead, type Attempt, type Delivery, type Event } from '@fairgarden/delivery/lib/deliveries'
+import { canGoAgain, canPrint, canTakeBack, couldGoAgain, findDelivery, isPaper, isUpToThem, listedIn, mayHaveGone, wasRead, type Attempt, type Delivery, type Event } from '@fairgarden/delivery/lib/deliveries'
 import { href, type Place } from '@fairgarden/delivery/lib/href'
 import { answersTo } from '@fairgarden/delivery/lib/incoming'
 import { Link } from '@fairgarden/delivery/lib/link'
 import { namesOf } from '@fairgarden/delivery/lib/people'
 import type { Method } from '@fairgarden/delivery/lib/schema'
-import { isDomestic, linesOf, returnToOf, type ReturnTo } from '@fairgarden/delivery/lib/settings'
+import { linesOf, returnToOf, type ReturnTo } from '@fairgarden/delivery/lib/settings'
 import { letterPolicy } from '@fairgarden/delivery/lib/shown'
 import { appNames } from '@fairgarden/delivery/lib/ui/app-names'
 import { Letter } from '@fairgarden/delivery/lib/ui/Letter'
 import { DeliveryRows, MailRows } from '@fairgarden/delivery/lib/ui/Lists'
 import { Note, Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
-import { Address, Addresses, Step, Steps } from '@fairgarden/delivery/lib/ui/Steps'
+import { Address, Step, Steps } from '@fairgarden/delivery/lib/ui/Steps'
 import { Today } from '@fairgarden/delivery/lib/ui/Today'
 import { METHOD, PhaseBadge, reasonIn } from '@fairgarden/delivery/lib/ui/Ways'
 import { TogetherFacts } from '@fairgarden/delivery/lib/ui/TogetherFacts'
@@ -47,6 +47,10 @@ const SAID: Record<string, { status: 'success' | 'warning'; title: ReactNode; no
   cancelled: { status: 'success', title: <LocaleDeliveries.SaidCancelled /> },
   'moved-on': { status: 'warning', title: <LocaleDeliveries.SaidMovedOn />, note: <LocaleDeliveries.SaidMovedOnNote /> },
   'bad-date': { status: 'warning', title: <LocaleDeliveries.SaidBadDate />, note: <LocaleDeliveries.SaidBadDateNote /> },
+  'not-now': { status: 'warning', title: <LocaleDeliveries.SaidNotNow />, note: <LocaleDeliveries.SaidNotNowNote /> },
+  'no-address': { status: 'warning', title: <LocaleDeliveries.SaidNoAddress />, note: <LocaleDeliveries.SaidNoAddressNote /> },
+  'not-allowed': { status: 'warning', title: <LocaleDeliveries.SaidNotAllowed />, note: <LocaleDeliveries.SaidNotAllowedNote /> },
+  'opened-before': { status: 'warning', title: <LocaleDeliveries.SaidOpenedBefore />, note: <LocaleDeliveries.SaidOpenedBeforeNote /> },
   'bad-number': { status: 'warning', title: <LocaleDeliveries.SaidBadNumber />, note: <LocaleDeliveries.SaidBadNumberNote /> },
 }
 
@@ -175,7 +179,7 @@ const WentBefore = (shown: Shown) => {
 /** Everything there is to do with a letter, up to saying that it is on its way. */
 function Mailing({ place, delivery, attempt, from }: Shown & { from: ReturnTo }) {
   const certified = attempt.method === 'CertifiedMail'
-  const abroad = !isDomestic(attempt.address ?? {})
+  const abroad = attempt.abroad === true
   if (certified && abroad) {
     return (
       <Alert status="warning" statusLabel={<Locale.StatusWarning />} title={<LocaleDeliveries.CertifiedAbroad />}>
@@ -190,11 +194,9 @@ function Mailing({ place, delivery, attempt, from }: Shown & { from: ReturnTo })
         <Opens place={place} to={`/deliveries/${delivery.id}/envelope`}>
           <LocaleDeliveries.OpenEnvelope />
         </Opens>
-        <Addresses>
-          <Address label={<LocaleDeliveries.AddressTo />} name={delivery.recipientName} lines={linesOf(attempt.address ?? {})} />
-          {from.address ? <Address label={<LocaleDeliveries.AddressFrom />} name={from.name} lines={linesOf(from.address)} /> : null}
-        </Addresses>
-        {from.address ? null : (
+        {from.address ? (
+          <Address label={<LocaleDeliveries.AddressFrom />} name={from.name} lines={linesOf(from.address)} />
+        ) : (
           <p>
             <LocaleDeliveries.AddressFromMissing />{' '}
             <TextLink render={<Link href="/settings" />}>
@@ -224,7 +226,11 @@ function Bringing({ place, delivery, attempt }: Shown) {
     <Steps>
       <Printing place={place} delivery={delivery} />
       <Step title={<LocaleDeliveries.BringIt />} note={<LocaleDeliveries.BringItNote />}>
-        {attempt.address ? <Address label={<LocaleDeliveries.BringItAddress />} name={delivery.recipientName} lines={linesOf(attempt.address)} /> : null}
+        {attempt.abroad === null ? null : (
+          <Opens place={place} to={`/deliveries/${delivery.id}/envelope`}>
+            <LocaleDeliveries.BringItAddress />
+          </Opens>
+        )}
       </Step>
       <Step title={<LocaleDeliveries.SayGiven />}>
         <Given place={place} delivery={delivery} attempt={attempt} />
@@ -299,6 +305,10 @@ function AnotherWay({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
       ) : delivery.censored ? (
         <p>
           <LocaleDeliveries.AnotherWaySecret />
+        </p>
+      ) : couldGoAgain(delivery) ? (
+        <p>
+          <LocaleDeliveries.AnotherWayOver />
         </p>
       ) : null}
       <form action={setAside.bind(null, place, delivery.id)}>
@@ -430,7 +440,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
       facts={
         <>
           <RecordHeaderFact label={<LocaleDeliveries.FactTo />}>
-            <bdi>{delivery.recipientName ?? attempt.email ?? somebody}</bdi>
+            <bdi>{delivery.recipientName ?? somebody}</bdi>
           </RecordHeaderFact>
           <RecordHeaderFact label={<LocaleDeliveries.FactHow />}>{METHOD[delivery.method]}</RecordHeaderFact>
           <RecordHeaderFact label={<LocaleDeliveries.FactFrom />}>{delivery.fromName ? <LocaleDeliveries.FromIn name={delivery.fromName} app={app} /> : app}</RecordHeaderFact>
@@ -532,9 +542,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
                   </time>
                 }
                 detail={
-                  act === 'sent' && latest.email && latest.method === 'Email' ? (
-                    <LocaleDeliveries.WentTo to={latest.email} />
-                  ) : act === 'delivered' && by && latest.receivedOn ? (
+                  act === 'delivered' && by && latest.receivedOn ? (
                     latest.receivedBy ? (
                       <LocaleDeliveries.Taken who={latest.receivedBy} on={new Date(latest.receivedOn)} />
                     ) : (

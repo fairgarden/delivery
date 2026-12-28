@@ -144,7 +144,7 @@ opened-note = That is a rough number. Some mail programs never say that an email
 reason-no-address-email = They have no email address that they have shown is theirs.
 reason-no-address = Nobody has written down where they get their mail.
 reason-no-account = Whoever this is for has no account any more.
-reason-not-reached = It was tried several times, and could not be sent.
+reason-not-reached = It could not be sent in time.
 reason-refused = The mail server would not take it for that address.
 reason-bounced = Their mail server sent it back: there may be no such inbox any more.
 reason-complained = They have it, and marked it as junk.
@@ -152,6 +152,7 @@ reason-returned = It came back.
 reason-not-found = Nobody was there to take it.
 reason-expired = It was of no more use by the time it could have been sent.
 reason-unreadable = What it said could not be opened any more.
+reason-not-allowed = Your documents do not let this app write to people this way, or what it signed to say that it does is no longer good.
 # News that somebody gets as often as they like, or not at all: which is not said.
 reason-up-to-them = They get it as often as they like to hear from us.
 
@@ -161,6 +162,9 @@ to-do-lede = Letters to print and take, whatever did not arrive, and mail to rea
 # Email cannot be sent, because nobody has said what through.
 no-email = Email is not being sent
 no-email-note = Nothing here says what to send it through. Whoever set this site up connects Resend, Amazon SES, or a mail server.
+# Somebody opened the envelope for a digest on paper, and one of the apps in it may not write to that person any more.
+put-back = That digest is being put together again
+put-back-note = One of the apps in it can no longer write to them, so what it wrote is left out. The rest, if there is any, is here again in a few minutes. Throw away what you printed of the old one.
 # Email is set up, and does not go out for now. Each has its own reason under it,
 # and then how many wait.
 held-up = Email is not going out right now

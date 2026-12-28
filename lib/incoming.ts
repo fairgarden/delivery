@@ -4,7 +4,7 @@ import PostalMime, { type Address, type Email, type Header } from 'postal-mime'
 import { meantFor, ownAddress, type Meant } from './addresses.ts'
 import { getConfig } from './config.ts'
 import { db } from './db.ts'
-import { wasSentBack } from './deliveries.ts'
+import { wasSentBack, wentTo } from './deliveries.ts'
 import { keep, keptAt, messageKey } from './files.ts'
 import { logError } from './log.ts'
 import { attempts, deliveries, incoming, readMessages, type AttachedFile, type Category, type Source } from './schema.ts'
@@ -162,7 +162,7 @@ export const takeIn = async ({ source, sourceId, recipients, raw, objectKey }: A
       sourceId,
       objectKey: own ?? objectKey ?? null,
       deliveryId: answered?.id ?? null,
-      account: !checks.forged && from && answered?.emails.includes(from.address.toLowerCase()) ? answered.account : null,
+      account: !checks.forged && from && answered && wentTo(tenant, from.address, answered.sentTo) ? answered.account : null,
       fromName: from?.name || null,
       fromAddress: from?.address ?? null,
       mailbox: said('mailbox') ?? answered?.mailbox ?? null,
@@ -193,18 +193,19 @@ interface Answered {
   service: string
   account: string | null
   mailbox: string | null
-  emails: string[]
+  /** What each address it went to can be told by. */
+  sentTo: string[]
 }
 
 /** What something from here was, for an answer to it: from which app, for whom, and where it went. */
 const answeredBy = async (tenant: string, which: SQL): Promise<Answered | undefined> => {
   const found = await (await db())
-    .select({ id: deliveries.id, category: deliveries.category, service: deliveries.service, account: deliveries.account, mailbox: deliveries.mailbox, email: attempts.email })
+    .select({ id: deliveries.id, category: deliveries.category, service: deliveries.service, account: deliveries.account, mailbox: deliveries.mailbox, sentTo: attempts.sentTo })
     .from(deliveries)
     .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id)))
     .where(and(eq(deliveries.tenant, tenant), which))
   const [first] = found
-  return first && { ...first, emails: found.flatMap(({ id, email }) => (id === first.id && email ? [email.toLowerCase()] : [])) }
+  return first && { ...first, sentTo: found.flatMap(({ id, sentTo }) => (id === first.id && sentTo ? [sentTo] : [])) }
 }
 
 /**

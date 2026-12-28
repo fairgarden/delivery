@@ -4,13 +4,14 @@ import type { z } from 'zod'
 import { API_VERSION, DeliveryRequest, failure, MailingRequest, NO_STORE, wrongWith } from './api.ts'
 import { NotCensored } from './censor.ts'
 import { accept, asObject, findDelivery, letGoOfOver, NoSuchMessage, NotTheSame, sweep } from './deliveries.ts'
-import { getConfig } from './config.ts'
+import { isPreview } from './config.ts'
 import { gatherDue, letGoOfLate } from './digests.ts'
 import { messageFor, messagesFor, passOnAll } from './handoff.ts'
 import { catchUp, fileOf } from './incoming.ts'
 import { logError } from './log.ts'
 import { acceptMailing, deliveriesOf, mailingAsObject, NotFilled } from './mailings.ts'
 import { hasten } from './preferences.ts'
+import { NotProven } from './proofs.ts'
 import { sendNow, workThrough, WORKS_FOR_MS } from './queue.ts'
 import { readSigned, type Service } from './services.ts'
 import { toKeep } from './shown.ts'
@@ -52,7 +53,7 @@ export const seeToTheRest = (site: Site | undefined): void =>
       }),
       each(letGoOfOver),
       // What comes in is no preview's either: that would take it from under the site, and have it go to apps that are being worked on.
-      ...(getConfig().email.isReal
+      ...(!isPreview()
         ? [
             each(async () => {
               await each(lookForMail)
@@ -103,7 +104,7 @@ const taking = async <Schema extends z.ZodType>(request: Request, segment: unkno
     return await take(site, signed.service, data)
   } catch (error) {
     if (error instanceof TooLargeError) return failure(413, 'RequestEntityTooLarge', 'That is more than can be sent.')
-    if (error instanceof NotCensored || error instanceof NotFilled) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
+    if (error instanceof NotCensored || error instanceof NotFilled || error instanceof NotProven) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
     if (error instanceof NoSuchMessage) return failure(422, 'Invalid', 'spec.recipient.message: this app was given no such message, or it does not say where an answer goes.')
     if (error instanceof NotTheSame) return failure(409, 'Conflict', 'spec.idempotencyKey: something else was sent with this one.')
     logError('[delivery] a request could not be taken', error)

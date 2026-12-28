@@ -1,0 +1,7 @@
+/*
+ * The line over the bar is drawn in its ground's second color, which on rose is
+ * the red in the id service's logo. Here it is the deeper red in this one's.
+ */
+.bar {
+  --secondary9: #97222b;
+}

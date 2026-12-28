@@ -37,12 +37,6 @@
   min-inline-size: 0;
 }
 
-.addresses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-px-5) var(--size-px-8);
-}
-
 .address {
   display: flex;
   flex-direction: column;

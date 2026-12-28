@@ -9,8 +9,8 @@ people, one email each.
   "kind": "Mailing",
   "spec": {
     "recipients": [
-      { "account": "5f0c…", "values": { "firstName": "Rosa" } },
-      { "account": "91ab…", "values": { "firstName": "Sam" } }
+      { "account": "5f0c…", "proof": "eyJ0eXAi…", "values": { "firstName": "Rosa" } },
+      { "account": "91ab…", "proof": "eyJ0eXAi…", "values": { "firstName": "Sam" } }
     ],
     "from": { "name": "Membership Committee", "mailbox": "news" },
     "subject": "Spring news",
@@ -34,12 +34,13 @@ a digest version for whoever gets one. Without a `category` it goes to everybody
 once.
 
 It is by email only, to 5,000 people at most, and to nobody twice. On Vercel one
-request is 4.5 MB at most, so a long list with long values is more than one
-mailing.
+request is 4.5 MB at most, of which 5,000 proofs are about 2 MB, so a long list with
+long values is more than one mailing.
 
 ## The list
 
-It is the app's. The app says who each time, by their accounts, and is never told an
+It is the app's. The app says who each time, by their accounts, each with
+[a proof](/overview/sending#showing-that-you-write-to-them) of their own, and is never told an
 address. Nothing here keeps a list for the next time. News can go to every member each
 time: whoever would rather not have it is left out here.
 

@@ -43,6 +43,13 @@
       "when": 1798353984914,
       "tag": "0005_preferences_by_topic",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798417534672,
+      "tag": "0006_proofs",
+      "breakpoints": true
     }
   ]
 }

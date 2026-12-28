@@ -319,6 +319,36 @@ describe('what every member is to have', () => {
       // The letter is there to mail still, with the news.
       expect((await service.toDo(TENANT)).toMail).toHaveLength(1)
     })
+    it('goes by itself where that digest never went at all, though somebody has it go another way', async () => {
+      await service.savePaperDigests(TENANT, 'ana', true)
+      await choose({ method: 'Mail' }, 'sam')
+      const name = (await send({ ...required, recipient: { account: 'sam' }, readBy: inDays(60) })).metadata.name
+      await isHeldUp('1 day')
+      await service.work(TENANT)
+      const [{ id, reason }] = await digests()
+      expect(reason).toBe('NoAddress')
+      await service.sendAgain(TENANT, id, 'ana', 'InPerson')
+      await service.work(TENANT)
+      await toBeReadIn(0.5, name)
+      expect(await service.letGoOfLate()).toBe(1)
+      await service.work(TENANT)
+      expect((await mailbox()).map(({ to }) => to)).toEqual([expect.stringContaining('sam@example.org')])
+    })
+
+    it('waits where somebody had that digest go again after it came back: it is theirs to see to', async () => {
+      const name = await written()
+      await isHeldUp('10 minutes')
+      const [{ id }] = await digests()
+      await service.work(TENANT)
+      const [attempt] = (await service.findDelivery(TENANT, id))!.attempts
+      await service.cameOfAttempt(TENANT, attempt.id, 'bounced')
+      await service.sendAgain(TENANT, id, 'ana', 'Mail')
+      await service.work(TENANT)
+      await isHeldUpFor('3 days')
+      await toBeReadIn(0.5, name)
+      expect(await service.letGoOfLate()).toBe(0)
+      expect((await service.findDelivery(TENANT, name))!.delivery).toMatchObject({ phase: 'Held', digestId: id })
+    })
     const isHeldUpFor = (ago: string) => database.pool.query("update delivery_deliveries set created_at = now() - $1::interval where category = 'Digest'", [ago])
 
     it('goes when a schedule calls, and news does not', async () => {

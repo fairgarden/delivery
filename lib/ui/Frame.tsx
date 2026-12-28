@@ -9,13 +9,13 @@ import { AppLayout, AppLayoutDrawer } from '@fairgarden/design/page/app-layout'
 import { useText } from '@fairgarden/localization/locale'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import type { Brand } from '@fairgarden/delivery/lib/brand'
-import { SCALES } from '@fairgarden/delivery/lib/ground'
 import { Link, useHref } from '@fairgarden/delivery/lib/link'
 import { useThemeOnPage } from '@fairgarden/delivery/lib/theme'
 import { AccountMenu, type AccountLinks } from './AccountMenu'
 import { BrandMark } from './BrandMark'
 import { MovingContext } from './moving'
 import { hasSkeleton, PageSkeleton } from './PageSkeleton'
+import styles from './bar.module.css'
 
 const useNavigation = ({ mailings, digests, campaigns, takesMail, mailbox }: { mailings: boolean; digests: boolean; campaigns: boolean; takesMail: boolean; mailbox: boolean }): SidebarNavItem[] => {
   const [many, news, together, incoming, mocked] = [useText(Locale.Mailings), useText(Locale.Digests), useText(Locale.Campaigns), useText(Locale.Incoming), useText(Locale.Mailbox)]
@@ -134,12 +134,11 @@ export function Frame({
         }}
       >
         <AppLayout
-          {...SCALES}
           width={overseer ? 'text' : 'step'}
           skipLabel={<Locale.SkipToContent />}
           header={
             <NavigationBar
-              {...SCALES}
+              className={styles.bar}
               wide
               skipLabel={null}
               logo={<BrandMark logo={brand?.logo} name={name} />}

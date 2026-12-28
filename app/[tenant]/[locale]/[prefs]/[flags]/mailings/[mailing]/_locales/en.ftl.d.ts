@@ -146,6 +146,14 @@ export interface Messages {
    */
   NotReachedSecret: Message<Record<never, never>>
   /**
+   * The app’s signatures have run out.
+   *
+   * ```ftl
+   * not-reached-over = It cannot be sent again from here: there is nothing left to look up their addresses with. If they still need it, the app has to send it again.
+   * ```
+   */
+  NotReachedOver: Message<Record<never, never>>
+  /**
    * ```ftl
    * by-email = Try Again by Email
    * ```

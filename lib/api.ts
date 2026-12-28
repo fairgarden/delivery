@@ -29,14 +29,23 @@ const File = z.strictObject({
   content: z.base64().max(Math.ceil((MOST_FILES * 4) / 3) + 4).meta({ description: 'The file, in base64.' }),
 })
 
+/** What an app signs itself for each person: see `proofs.ts`. */
+const Proof = z
+  .string()
+  .max(4096)
+  .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/, 'A JWT, signed.')
+  .meta({ description: 'Your own signature that you write to them: a JWT typed `fg-recipient+jwt`, signed with the key you sign the request with. `iss` is your URL, `aud` the id service’s, `sub` the account, and `iat`, `exp` and `jti` as in any other. The id service tells where they are for that alone, each time it is looked up, so have it last: for as long as what you send is of use, up to 60 days, and at least 40 for anything a digest may bring. It is let go once they have what you sent.' })
+
 const Recipient = z
   .strictObject({
     account: z.string().trim().min(1).max(255).optional().meta({ description: 'Whose account it is: the `sub` the id service signs them in with. Their address is looked up from it, and never told to the app that asked.' }),
+    proof: Proof.optional(),
     email: z.email().max(254).optional().meta({ description: 'An address nobody has an account with yet. From the id service alone.' }),
     message: z.string().min(1).max(100).optional().meta({ description: 'An `IncomingMessage` this app was given, to answer it: it goes to whoever wrote that, whose address the app is not told.' }),
     name: z.string().trim().min(1).max(200).optional().meta({ description: 'What to call whoever has that address, with `email`.' }),
   })
   .refine((recipient) => [recipient.account, recipient.email, recipient.message].filter((each) => each !== undefined).length === 1, 'Say whose account it is for, or which message it answers.')
+  .refine(({ account, proof }) => (account === undefined) === (proof === undefined), { path: ['proof'], message: 'With an account goes your own signature that you write to them, and with nothing else.' })
 
 const From = z.strictObject({
   name: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}"\\<>@]*$/u, 'A name, with no address in it.').optional().meta({ description: 'Who is writing, to whoever gets it: “Membership Committee”. It is the name before the address, whichever address the organization has for this app. Without one it is the organization’s own.' }),
@@ -178,6 +187,7 @@ export const MailingSpec = z.strictObject({
     .array(
       z.strictObject({
         account: z.string().trim().min(1).max(255).meta({ description: 'Whose account it is, as for a Delivery.' }),
+        proof: Proof,
         values: z.record(Name, z.string().max(4096)).default({}).meta({ description: 'What is theirs in it, by the name it has there: `{"firstName": "Rosa"}` for `{{firstName}}`.' }),
       })
     )

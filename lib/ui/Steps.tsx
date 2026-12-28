@@ -30,7 +30,3 @@ export function Address({ label, name, lines }: { label: ReactNode; name?: strin
     </div>
   )
 }
-
-export function Addresses({ children }: { children: ReactNode }) {
-  return <div className={styles.addresses}>{children}</div>
-}

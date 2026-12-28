@@ -584,7 +584,7 @@ export interface Messages {
   ReasonNoAccount: Message<Record<never, never>>
   /**
    * ```ftl
-   * reason-not-reached = It was tried several times, and could not be sent.
+   * reason-not-reached = It could not be sent in time.
    * ```
    */
   ReasonNotReached: Message<Record<never, never>>
@@ -631,6 +631,12 @@ export interface Messages {
    */
   ReasonUnreadable: Message<Record<never, never>>
   /**
+   * ```ftl
+   * reason-not-allowed = Your documents do not let this app write to people this way, or what it signed to say that it does is no longer good.
+   * ```
+   */
+  ReasonNotAllowed: Message<Record<never, never>>
+  /**
    * News that somebody gets as often as they like, or not at all: which is not said.
    *
    * ```ftl
@@ -658,6 +664,20 @@ export interface Messages {
    * ```
    */
   NoEmailNote: Message<Record<never, never>>
+  /**
+   * Somebody opened the envelope for a digest on paper, and one of the apps in it may not write to that person any more.
+   *
+   * ```ftl
+   * put-back = That digest is being put together again
+   * ```
+   */
+  PutBack: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * put-back-note = One of the apps in it can no longer write to them, so what it wrote is left out. The rest, if there is any, is here again in a few minutes. Throw away what you printed of the old one.
+   * ```
+   */
+  PutBackNote: Message<Record<never, never>>
   /**
    * Email is set up, and does not go out for now. Each has its own reason under it,
    * and then how many wait.
