@@ -162,6 +162,20 @@ export interface Messages {
    */
   SaidNotAllowedNote: Message<Record<never, never>>
   /**
+   * A digest on paper, of what several apps wrote, whose envelope was opened before one of them was refused.
+   *
+   * ```ftl
+   * said-opened-before = One of the apps in it can no longer write to them
+   * ```
+   */
+  SaidOpenedBefore: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-opened-before-note = If you have mailed it already, mark it as mailed. If you have not, send it another way: it is then put together again, without what that app wrote.
+   * ```
+   */
+  SaidOpenedBeforeNote: Message<Record<never, never>>
+  /**
    * ```ftl
    * said-bad-number = That number will not do
    * ```

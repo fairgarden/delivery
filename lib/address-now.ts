@@ -6,8 +6,8 @@ import { proofsIn, putBack } from './put-back.ts'
 import type { PostalAddress } from './schema.ts'
 import type { Site } from './site.ts'
 
-/** Why there is no envelope: nobody can say where they are at the moment, nobody has written it down, or there is nothing left to look it up with. Or the letter was a digest that is put together again, as an app in it may not write to them any more. */
-export type NoEnvelope = 'not-now' | 'no-address' | 'not-allowed' | 'put-back'
+/** Why there is no envelope: nobody can say where they are at the moment, nobody has written it down, or there is nothing left to look it up with. Or the letter was a digest that is put together again, as an app in it may not write to them any more; or is that, and may have been mailed already. */
+export type NoEnvelope = 'not-now' | 'no-address' | 'not-allowed' | 'put-back' | 'opened-before'
 
 /** Where a letter goes, as the id service has it now, for an envelope: it is kept nowhere here, and it may have been some days since this came. Undefined where there is no letter to go. */
 export const addressNow = async (site: Site, id: string, by: string): Promise<{ name: string | null; address: PostalAddress } | NoEnvelope | undefined> => {
@@ -31,6 +31,8 @@ export const addressNow = async (site: Site, id: string, by: string): Promise<{ 
         refused.push(service)
       }
     }
+    // With an envelope printed it may be in the mail, and nobody has written that down yet: a page is opened again by reloading it, too.
+    if (refused.length > 0 && found.events.some(({ act, doneAt }) => act === 'envelope' && doneAt >= attempt.createdAt)) return 'opened-before'
     if (refused.length > 0) return (await putBack(attempt, delivery, refused, 'Waiting')) ? 'put-back' : 'not-allowed'
     if (each.length === 0) contact = await contactOf(site, { account, proof: delivery.proof, proofExpiresAt: delivery.proofExpiresAt }, method)
   } catch (error) {

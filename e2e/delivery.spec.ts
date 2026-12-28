@@ -278,6 +278,13 @@ const newsFor = (account: string, group: string, title = `Spring planting ${RUN}
   category: 'CanWait',
   digest: { summary: 'Seeds are in the shed.', url: 'http://localhost:3151/members/news/spring' },
 })
+/** Unfold what a button does, pressing again where the page was not ready for it the first time: it is there to press before its script is. */
+const unfold = (page: Page, name: string) =>
+  expect(async () => {
+    const button = page.getByRole('button', { name })
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+    await expect(button).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 })
+  }).toPass({ timeout: 10_000 })
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click()
 /** What the mailbox has for somebody, whole: it goes out right after the page that had it sent. */
 const digestTo = async (page: Page, account: string): Promise<string> => {
@@ -298,7 +305,7 @@ test('lets a member say how often, by the group too, and has what waited go by i
   const page = await signIn(browser, max, 'How you hear from us')
   await expect(page.getByText(/^What is waiting for you comes on Monday, /)).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Once a week' }).first()).toBeChecked()
-  await page.getByRole('button', { name: 'Choose for each group' }).click()
+  await unfold(page, 'Choose for each group')
   await page.getByRole('radiogroup', { name: 'Events Committee' }).getByRole('radio', { name: 'Not at all' }).click()
   await page.getByRole('radiogroup', { name: 'How often would you like to hear from us?' }).getByRole('radio', { name: 'Each time there is news' }).click()
   await save(page)
@@ -328,7 +335,7 @@ test('lets a member say how often by the topic, once there was news of it, and s
   await expect(page.getByRole('button', { name: 'Choose for each topic' })).toHaveCount(0)
   await send({ ...newsFor(max, 'Garden Committee'), tags: ['Seed swaps', 'Volunteering'] })
   await page.reload()
-  await page.getByRole('button', { name: 'Choose for each topic' }).click()
+  await unfold(page, 'Choose for each topic')
   await page.getByRole('radiogroup', { name: 'Seed swaps' }).getByRole('radio', { name: 'Each time there is news' }).click()
   await save(page)
   await expect(page.getByText('It is saved')).toBeVisible()

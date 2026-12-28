@@ -209,7 +209,6 @@ describe('a digest with something in it of an app that may not write any more', 
       await onPaper()
       const { theirs, meeting, id } = await both(days)
       const site = service.siteOf(TENANT)
-      expect(await service.addressNow(site, id, 'ana')).toMatchObject({ name: 'Rosa Ortiz' })
       await turnedAway()
       expect(await service.addressNow(site, id, 'ana')).toBe('put-back')
       expect(await service.addressNow(site, id, 'ana')).toBeUndefined()
@@ -222,6 +221,17 @@ describe('a digest with something in it of an app that may not write any more', 
       const letter = await service.letterOf(TENANT, again.id, 'ana')
       expect(letter!.html).toContain('The annual meeting')
       expect(letter!.html).not.toContain('Your dues')
+    })
+
+    it('is left as it is once its envelope was opened, as it may be in the mail', async () => {
+      await onPaper()
+      const { id } = await both(days)
+      const site = service.siteOf(TENANT)
+      expect(await service.addressNow(site, id, 'ana')).toMatchObject({ name: 'Rosa Ortiz' })
+      await turnedAway()
+      expect(await service.addressNow(site, id, 'ana')).toBe('opened-before')
+      await service.mailed(TENANT, id, 'ana', { on: '2026-12-27', tracking: null })
+      expect(await digests()).toMatchObject([{ id, phase: 'Sent' }])
     })
 
     it('does not go by email in place of a letter with that in it either', async () => {
@@ -316,7 +326,6 @@ describe('what an app signed for something in a digest', () => {
     const { db } = service
     expect([(await rowOf(id)).phase, await kept()]).toEqual(['Sent', 2])
     await database.pool.query("update delivery_deliveries set updated_at = now() - interval '8 days'")
-    await service.forgetProofs(await db())
     await service.forgetProofs(await db())
     expect(await kept()).toBe(0)
   })

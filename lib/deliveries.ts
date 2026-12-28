@@ -316,10 +316,10 @@ export const forgetProofs = async (database: Executor): Promise<void> => {
     isNotNull(deliveries.digestId),
     notExists(database.select({ id: digest.id }).from(digest).where(and(eq(digest.tenant, deliveries.tenant), eq(digest.id, deliveries.digestId), isNotNull(digest.proof))))
   )
-  await database
-    .update(deliveries)
-    .set(FORGOTTEN)
-    .where(and(isNotNull(deliveries.proof), or(lte(deliveries.proofExpiresAt, sql`now()`), inArray(deliveries.phase, ['Delivered', 'Cancelled']), gone, goneTogether)))
+  // One after the other: the second goes by what the first has let go of.
+  for (const over of [or(lte(deliveries.proofExpiresAt, sql`now()`), inArray(deliveries.phase, ['Delivered', 'Cancelled']), gone), goneTogether]) {
+    await database.update(deliveries).set(FORGOTTEN).where(and(isNotNull(deliveries.proof), over))
+  }
 }
 
 /*

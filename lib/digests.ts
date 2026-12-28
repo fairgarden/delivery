@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notExists, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notExists, notInArray, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { isPreview } from './config.ts'
 import { db } from './db.ts'
@@ -198,15 +198,16 @@ export const waitsUntil = (readBy: Date, { method, createdAt }: Pick<Delivery, '
  * Have what every member is to have go by itself, where the digest it is in has
  * not gone and would be too late: that is held up, or nobody has mailed it. It
  * goes by email, before anything else that is for many, and is in the digest all
- * the same, which is written. Not where somebody had that digest go again: it is
- * theirs to see to. Returns how many went.
+ * the same, which is written. Not where that digest went once and came back, or
+ * somebody has it go another way than it waited to: it is theirs to see to. Returns
+ * how many went.
  */
 export const letGoOfLate = async (): Promise<number> => {
   const database = await db()
   const only = onlySite()
   const digest = alias(deliveries, 'digest')
   const isWritten = and(eq(digest.tenant, deliveries.tenant), eq(digest.id, deliveries.digestId), eq(digest.phase, 'Waiting'))
-  const wentBefore = database.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, digest.tenant), eq(attempts.deliveryId, digest.id), inArray(attempts.phase, ['Failed', 'Cancelled'])))
+  const wentBefore = database.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, digest.tenant), eq(attempts.deliveryId, digest.id), or(eq(attempts.phase, 'Cancelled'), and(eq(attempts.phase, 'Failed'), isNotNull(attempts.sentOn)))))
   const some = await database
     .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
     .from(deliveries)

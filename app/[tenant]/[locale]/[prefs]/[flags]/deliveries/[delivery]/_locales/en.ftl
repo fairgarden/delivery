@@ -32,6 +32,9 @@ said-no-address = There is no address to put on it
 said-no-address-note = They have taken it out of their account since this came. Ask them for it, or send it another way.
 said-not-allowed = Their address cannot be looked up for this any more
 said-not-allowed-note = What the app signed to say that it writes to them has run out, or your documents do not let it. If they still need this, the app has to send it again.
+# A digest on paper, of what several apps wrote, whose envelope was opened before one of them was refused.
+said-opened-before = One of the apps in it can no longer write to them
+said-opened-before-note = If you have mailed it already, mark it as mailed. If you have not, send it another way: it is then put together again, without what that app wrote.
 said-bad-number = That number will not do
 said-bad-number-note = It is the long one on the green and white receipt: 20 to 22 digits.
 

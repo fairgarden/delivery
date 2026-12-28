@@ -50,6 +50,7 @@ const SAID: Record<string, { status: 'success' | 'warning'; title: ReactNode; no
   'not-now': { status: 'warning', title: <LocaleDeliveries.SaidNotNow />, note: <LocaleDeliveries.SaidNotNowNote /> },
   'no-address': { status: 'warning', title: <LocaleDeliveries.SaidNoAddress />, note: <LocaleDeliveries.SaidNoAddressNote /> },
   'not-allowed': { status: 'warning', title: <LocaleDeliveries.SaidNotAllowed />, note: <LocaleDeliveries.SaidNotAllowedNote /> },
+  'opened-before': { status: 'warning', title: <LocaleDeliveries.SaidOpenedBefore />, note: <LocaleDeliveries.SaidOpenedBeforeNote /> },
   'bad-number': { status: 'warning', title: <LocaleDeliveries.SaidBadNumber />, note: <LocaleDeliveries.SaidBadNumberNote /> },
 }
 
