@@ -1,0 +1,283 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgetWhatWasLeft } from './helpers/after'
+import { useDatabase } from './helpers/database'
+import { fresh, type Service } from './helpers/fresh'
+import { TENANT, useWorld } from './helpers/world'
+
+vi.mock('next/server', async (original) => (await import('./helpers/after')).nextServer(original))
+
+const database = useDatabase()
+const world = useWorld()
+const segment = `host~${TENANT}`
+let service: Service
+
+const letter = { subject: 'Your dues', html: '<p>They are due.</p>', text: 'They are due.' }
+const news = { ...letter, category: 'CanWait', digest: { summary: 'They are due.', url: 'https://members.garden.test/dues' } }
+const DAY_MS = 24 * 60 * 60_000
+
+const send = async (spec: object, by: 'app' | 'id' = 'app') => {
+  const response = await service.takeRequest(await world.signed('POST', 'deliveries', { spec: { recipient: { account: 'rosa' }, ...letter, ...spec } }, { by }), segment)
+  // News is seen to once the app has its answer.
+  await service.work(TENANT)
+  return { status: response.status, body: await response.json() }
+}
+const made = async (spec: object = {}, by: 'app' | 'id' = 'app') => (await send(spec, by)).body.metadata.name as string
+const rowOf = async (id: string) => (await database.pool.query('select phase, reason, proof, proof_expires_at from delivery_deliveries where id = $1', [id])).rows[0]
+const attemptOf = async (id: string) => (await database.pool.query('select * from delivery_attempts where delivery_id = $1 order by created_at desc', [id])).rows[0]
+const found = async (id: string) => (await service.findDelivery(TENANT, id))!.delivery
+
+/** Everything there is in the database, but what stands in for an inbox on a computer this is being worked on. */
+const everything = async () => {
+  const { rows } = await database.pool.query(`select table_name from information_schema.tables where table_name like 'delivery\\_%' and table_name <> 'delivery_mock_messages'`)
+  const all = await Promise.all(rows.map(({ table_name }) => database.pool.query(`select coalesce(string_agg(row_to_json(t)::text, ' '), '') as said from ${table_name} t`)))
+  return all.map(({ rows: [{ said }] }) => said).join(' ')
+}
+
+const start = async (told: Record<string, string | undefined> = {}) => {
+  service = await fresh({ FG_DELIVERY_MOCK_EMAIL: 'true', FG_DELIVERY_EMAIL_ADDRESS: '{app}@{tenant}', FG_DELIVERY_SECRET: 'first-secret', ...told })
+}
+beforeAll(async () => {
+  await start()
+  world.accounts.set('rosa', { name: 'Rosa Ortiz', email: 'rosa@example.org', address: { street_address: '422 E 11th St', postal_code: '10009', country: 'US' } })
+  world.accounts.set('luis', { name: 'Luis Vega', email: 'luis@example.org', address: { street_address: '12 High St', country: 'United Kingdom' } })
+})
+beforeEach(async () => {
+  forgetWhatWasLeft()
+  world.idAnswers = undefined
+  world.allows = true
+  world.asked.length = 0
+  world.accounts.get('rosa')!.address = { street_address: '422 E 11th St', postal_code: '10009', country: 'US' }
+  await database.pool.query('truncate delivery_mailings, delivery_deliveries, delivery_gates, delivery_incoming, delivery_read_messages, delivery_preferences cascade')
+})
+
+describe('what an app signs about whoever it writes to', () => {
+  const other = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey
+  it.each<[string, () => Promise<string>]>([
+    ['by somebody else', () => world.proofFor('rosa', { key: other })],
+    ['by another app', () => world.proofFor('rosa', { by: 'id' })],
+    ['of somebody else', () => world.proofFor('luis')],
+    ['for another service', () => world.proofFor('rosa', { audience: 'https://elsewhere.test' })],
+    ['as something else', () => world.proofFor('rosa', { typ: 'fg-delivery+jwt' })],
+    ['too long ago', () => world.proofFor('rosa', { at: Date.now() - 3 * DAY_MS, days: 2 })],
+    ['for longer than one is good', () => world.proofFor('rosa', { days: 90 })],
+  ])('is of no use %s', async (_, signed) => {
+    const { status, body } = await send({ recipient: { account: 'rosa', proof: await signed() } })
+    expect([status, body.message]).toEqual([422, expect.stringMatching(/^spec\.recipient\.proof: /)])
+    expect(world.asked).toEqual([])
+  })
+
+  it('goes with every account, and with nothing else', async () => {
+    const taken = async (recipient: object, by: 'app' | 'id' = 'app') => {
+      const request = await world.signed('POST', 'deliveries', { spec: { recipient, ...letter } }, { by })
+      return (await service.takeRequest(request, segment)).status
+    }
+    expect(await taken({ account: 'rosa', proof: '' })).toBe(422)
+    expect(await taken({ email: 'new@example.org', proof: await world.proofFor('rosa', { by: 'id' }) }, 'id')).toBe(422)
+    expect(await taken({ email: 'new@example.org' }, 'id')).toBe(201)
+  })
+
+  it('lasts until a digest may have brought it, or for as long as it is of use', async () => {
+    const lasting = async (days: number) => ({ recipient: { account: 'rosa', proof: await world.proofFor('rosa', { days }) } })
+    const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString()
+    expect((await send({ ...news, ...(await lasting(10)) })).status).toBe(422)
+    expect((await send({ ...news, ...(await lasting(41)) })).status).toBe(201)
+    expect((await send({ ...news, ...(await lasting(10)), expiresAt: inDays(9) })).status).toBe(201)
+    expect((await send({ ...news, ...(await lasting(10)), category: 'Required', readBy: inDays(20) })).status).toBe(422)
+    expect((await send({ ...news, ...(await lasting(10)), category: 'Required', readBy: inDays(9) })).status).toBe(201)
+    // A code is wanted now, and an app need not sign that it writes to somebody for longer than that.
+    expect((await send(await lasting(0.01))).status).toBe(201)
+  })
+
+  it('is said of whoever it is wrong for in a mailing, and then none goes', async () => {
+    const recipients = [{ account: 'rosa' }, { account: 'luis', proof: await world.proofFor('rosa') }]
+    const response = await service.takeMailing(await world.signed('POST', 'mailings', { spec: { recipients, ...letter } }), segment)
+    expect([response.status, (await response.json()).message]).toEqual([422, expect.stringMatching(/^spec\.recipients\.1\.proof: /)])
+    expect(await database.pool.query('select 1 from delivery_deliveries')).toMatchObject({ rowCount: 0 })
+  })
+
+  it('is no part of what is asked for: asking again with another, or with one that has run out, is asking for the same', async () => {
+    const id = await made({ idempotencyKey: 'dues-7' })
+    const again = await send({ idempotencyKey: 'dues-7', recipient: { account: 'rosa', proof: await world.proofFor('rosa', { at: Date.now() - 3 * DAY_MS, days: 2 }) } })
+    expect([again.status, again.body.metadata.name]).toEqual([200, id])
+    const many = async () => (await (await service.takeMailing(await world.signed('POST', 'mailings', { spec: { recipients: [{ account: 'rosa' }], ...letter, idempotencyKey: 'news-7' } }), segment)).json()).metadata.name
+    expect(await many()).toBe(await many())
+  })
+
+  it('goes to the id service each time, a digest’s too', async () => {
+    await made()
+    await made(news)
+    expect(world.asked).toEqual([
+      { account: 'rosa', method: 'Email', by: 'app' },
+      { account: 'rosa', method: 'Email', by: 'app' },
+    ])
+    await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held'")
+    expect(await service.gather(TENANT)).toBe(1)
+    await service.work(TENANT)
+    expect(world.asked).toHaveLength(3)
+    expect(world.asked.at(-1)).toMatchObject({ by: 'app' })
+    expect(await service.mailbox()).toEqual(expect.arrayContaining([expect.objectContaining({ to: expect.stringContaining('rosa@example.org') })]))
+  })
+})
+
+describe('an app the organization’s documents do not let write to people', () => {
+  beforeEach(() => void (world.allows = false))
+
+  it('is told that nothing went', async () => {
+    const { body } = await send({})
+    expect(body.status).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+  })
+
+  it('has its news fail as it comes, and not when somebody’s digest is due', async () => {
+    const id = await made(news)
+    expect(await rowOf(id)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+    // Of news it is told no more than ever.
+    const { status } = await (await service.describeRequest(await world.signed('GET', `deliveries/${id}`), segment, id)).json()
+    expect(status).toEqual({ phase: 'Handled', method: 'Email' })
+  })
+})
+
+it('is asked as news comes, also right after the id service was away', async () => {
+  world.idAnswers = 503
+  await made()
+  world.idAnswers = undefined
+  world.allows = false
+  await database.pool.query("update delivery_gates set held_until = now() where name like 'contacts%'")
+  expect(await rowOf(await made(news))).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+})
+
+it('is tried again where whatever stands before the id service says no', async () => {
+  world.idAnswers = 403
+  world.idSays = '<h1>Forbidden</h1>'
+  const id = await made()
+  world.idSays = '{}'
+  expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', reason: null })
+})
+
+describe('where people are', () => {
+  it('is kept nowhere: not of an email, nor a letter, nor a digest', async () => {
+    await made()
+    await made({ method: 'Mail', recipient: { account: 'luis' } })
+    await made({ method: 'InPerson' })
+    await made(news)
+    await made({ recipient: { email: 'new@example.org' } }, 'id')
+    await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held'")
+    await service.gather(TENANT)
+    await service.work(TENANT)
+    const said = await everything()
+    expect(said).toContain('Rosa Ortiz')
+    for (const address of ['rosa@example.org', 'luis@example.org', 'new@example.org', '422 E 11th', '12 High St', '10009', 'United Kingdom']) expect(said).not.toContain(address)
+  })
+
+  it('is kept of somebody with no account until their email has gone, as there is nobody to ask', async () => {
+    await start({ FG_DELIVERY_MOCK_EMAIL: undefined, FG_DELIVERY_SMTP_URL: undefined })
+    const id = await made({ recipient: { email: 'new@example.org' } }, 'id')
+    expect(await attemptOf(id)).toMatchObject({ phase: 'Waiting', email: 'new@example.org' })
+    await start()
+    await database.pool.query('update delivery_attempts set next_try_at = now()')
+    await service.work(TENANT)
+    expect(await attemptOf(id)).toMatchObject({ phase: 'Sent', email: null, sent_to: null })
+  })
+
+  it('is looked up as an envelope is opened, which is written down', async () => {
+    const abroad = await made({ method: 'Mail', recipient: { account: 'luis' } })
+    expect(await attemptOf(abroad)).toMatchObject({ abroad: true })
+    const id = await made({ method: 'Mail' })
+    expect(await attemptOf(id)).toMatchObject({ abroad: false })
+    world.asked.length = 0
+    expect(await service.addressNow(service.siteOf(TENANT), id, 'secretary')).toEqual({ name: 'Rosa Ortiz', address: { street_address: '422 E 11th St', postal_code: '10009', country: 'US' } })
+    expect(world.asked).toEqual([{ account: 'rosa', method: 'Mail', by: 'app' }])
+    expect((await service.findDelivery(TENANT, id))!.events.map(({ act }) => act)).toContain('envelope')
+  })
+
+  it('is not to be had for one where nobody can say, has written it down, or may tell', async () => {
+    const id = await made({ method: 'Mail' })
+    const asked = () => service.addressNow(service.siteOf(TENANT), id, 'secretary')
+    world.idAnswers = 503
+    expect(await asked()).toBe('not-now')
+    world.idAnswers = undefined
+    world.allows = false
+    expect(await asked()).toBe('not-allowed')
+    world.allows = true
+    delete world.accounts.get('rosa')!.address
+    expect(await asked()).toBe('no-address')
+    await database.pool.query("update delivery_deliveries set proof_expires_at = now() - interval '1 minute'")
+    expect(await asked()).toBe('not-allowed')
+    // Nobody saw one.
+    expect((await service.findDelivery(TENANT, id))!.events.map(({ act }) => act)).not.toContain('envelope')
+  })
+})
+
+describe('what an app signed is let go', () => {
+  const swept = async () => {
+    const { db } = await import('@fairgarden/delivery/lib/db')
+    await service.forgetProofs(await db())
+  }
+
+  it('once they have it', async () => {
+    const id = await made({ method: 'InPerson' })
+    expect((await rowOf(id)).proof).not.toBeNull()
+    await service.received(TENANT, id, 'secretary', { on: '2027-01-13', who: null })
+    expect(await rowOf(id)).toMatchObject({ phase: 'Delivered', proof: null, proof_expires_at: null })
+  })
+
+  it('once somebody sets it aside, or would rather not have it', async () => {
+    const id = await made({ method: 'Mail' })
+    await service.cancel(TENANT, id, 'secretary')
+    expect(await rowOf(id)).toMatchObject({ phase: 'Cancelled', proof: null })
+    await database.pool.query("insert into delivery_preferences (tenant, account, often) values ($1, 'rosa', 'Never')", [TENANT])
+    expect(await rowOf(await made(news))).toMatchObject({ phase: 'Cancelled', reason: 'Unwanted', proof: null })
+  })
+
+  it('a week after an email went, where nothing says that it arrived', async () => {
+    const id = await made()
+    await swept()
+    // It may come back still, and then goes another way.
+    expect((await rowOf(id)).proof).not.toBeNull()
+    await database.pool.query("update delivery_deliveries set updated_at = now() - interval '8 days'")
+    await swept()
+    expect(await rowOf(id)).toMatchObject({ phase: 'Sent', proof: null })
+  })
+
+  it('once it has run out, and then nothing goes again from here', async () => {
+    const id = await made({ method: 'Mail' })
+    expect(service.canGoAgain(await found(id))).toBe(true)
+    await database.pool.query("update delivery_deliveries set proof_expires_at = now() - interval '1 minute'")
+    const over = await found(id)
+    expect([service.couldGoAgain(over), service.canGoAgain(over)]).toEqual([true, false])
+    await expect(service.sendAgain(TENANT, id, 'secretary', 'InPerson')).rejects.toThrow()
+    await swept()
+    expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', proof: null })
+  })
+
+  it('but not as a letter is sent another way', async () => {
+    const id = await made({ method: 'Mail' })
+    await service.sendAgain(TENANT, id, 'secretary', 'InPerson')
+    await service.work(TENANT)
+    expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', reason: null })
+    expect(service.canGoAgain(await found(id))).toBe(true)
+  })
+})
+
+describe('an answer', () => {
+  const answerFrom = async (id: string, from: string) => {
+    const raw = `From: Rosa <${from}>\r\nTo: members+${id}@${TENANT}\r\nSubject: Re: Your dues\r\nMessage-ID: <${Math.random()}@example.org>\r\n\r\nThank you.\r\n`
+    await service.takeIn({ source: 'smtp', sourceId: crypto.randomUUID(), recipients: [`members+${id}@${TENANT}`], raw: new TextEncoder().encode(raw) })
+    return (await database.pool.query('select account from delivery_incoming order by received_at desc limit 1')).rows[0].account
+  }
+
+  it('is known to be from whoever it went to, though their address is not kept', async () => {
+    const id = await made()
+    expect(await answerFrom(id, 'Rosa@Example.org')).toBe('rosa')
+    expect(await answerFrom(id, 'luis@example.org')).toBeNull()
+  })
+
+  it('is known still once the secret is another, for as long as the one before is there', async () => {
+    const id = await made()
+    await start({ FG_DELIVERY_SECRET: 'second-secret first-secret' })
+    expect(await answerFrom(id, 'rosa@example.org')).toBe('rosa')
+    await start({ FG_DELIVERY_SECRET: 'third-secret second-secret' })
+    expect(await answerFrom(id, 'rosa@example.org')).toBeNull()
+    await start()
+  })
+})

@@ -631,6 +631,12 @@ export interface Messages {
    */
   ReasonUnreadable: Message<Record<never, never>>
   /**
+   * ```ftl
+   * reason-not-allowed = Your documents do not let this app write to people this way, or what it signed to say that it does is no longer good.
+   * ```
+   */
+  ReasonNotAllowed: Message<Record<never, never>>
+  /**
    * News that somebody gets as often as they like, or not at all: which is not said.
    *
    * ```ftl

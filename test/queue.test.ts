@@ -155,7 +155,7 @@ describe('what is due', () => {
   it('waits for no other deployment’s turn, where each serves one site from the same database', async () => {
     await through({ FG_TENANT: OTHER, FG_DELIVERY_URL: `https://${OTHER}` })
     const { DeliverySpec } = await import('@fairgarden/delivery/lib/api')
-    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: '', isId: false }, DeliverySpec.parse({ recipient: { account: 'rosa' }, ...letter }))
+    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: world.app.url, isId: false }, DeliverySpec.parse({ recipient: { account: 'rosa', proof: await world.proofFor('rosa') }, ...letter }))
     expect(await service.gates.takeTurn()).toBe(true)
     await through({ FG_TENANT: TENANT, FG_DELIVERY_URL: `https://${TENANT}` })
     await mailing(2)
@@ -407,8 +407,8 @@ describe('what does not go', () => {
     await send()
     answer = GOES
     const { DeliverySpec } = await import('@fairgarden/delivery/lib/api')
-    const spec = DeliverySpec.parse({ recipient: { account: 'rosa' }, ...letter })
-    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: '', isId: false }, spec)
+    const spec = DeliverySpec.parse({ recipient: { account: 'rosa', proof: await world.proofFor('rosa') }, ...letter })
+    const { delivery } = await service.accept(service.siteOf(OTHER), { name: 'members', url: world.app.url, isId: false }, spec)
     await service.work(TENANT)
     expect(await service.delivery(OTHER, delivery.id)).toMatchObject({ phase: 'Sent' })
     expect(await service.heldUp(service.siteOf(OTHER))).toBeUndefined()

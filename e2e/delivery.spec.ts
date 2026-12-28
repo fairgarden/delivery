@@ -17,7 +17,10 @@ test.afterEach(() => {
 })
 
 const signIn = async (browser: Browser, email: string, heading: string, options = {}): Promise<Page> => {
-  const page = await (await browser.newContext(options)).newPage()
+  const context = await browser.newContext(options)
+  // The mailbox has everybody's email in it, so whoever looks at it would open what another test counts.
+  await context.route('**/api/opened/*', (route) => route.abort())
+  const page = await context.newPage()
   page.on('pageerror', (error) => thrown.push(`${new URL(page.url()).pathname}: ${error.message}`))
   await page.goto('/')
   await page.getByRole('link', { name: 'Sign In' }).first().click()
@@ -98,9 +101,12 @@ test('sees Certified Mail through to the green card', async ({ browser }) => {
     return opened
   }
   await expect((await printed('Open the Letter')).getByText('Dear Luis,')).toBeVisible()
+  // Where they are is on the envelope, and on no page here.
+  await expect(page.getByText('422 E 11th St')).toHaveCount(0)
   const envelope = await printed('Open the Envelope')
   await expect(envelope.locator('.from')).toContainText('422 East 11th Street')
   await expect(envelope.locator('.to')).toContainText('Luis Ortiz')
+  await expect(envelope.locator('.to')).toContainText('422 E 11th St')
   expect((await page.request.get(`/deliveries/${id}/files/0`)).headers()['content-type']).toContain('application/pdf')
 
   await page.getByLabel('Certified Mail number').fill('7020 0000 0000 0000 0000')
@@ -128,6 +134,32 @@ test('says that a letter went, though it was of no more use before anybody wrote
   await page.getByRole('button', { name: 'Mark as Mailed' }).click()
   await expect(page.getByText('It is marked as mailed')).toBeVisible()
   await expect(page.getByRole('link', { name: /Follow 70200000000000000001/ })).toBeVisible()
+})
+
+test('says why there is no envelope, where they have taken their address out since', async ({ browser }) => {
+  const id = await send({ recipient: { account: `moved-${RUN}@example.com` }, method: 'Mail', subject: `Your key ${RUN}`, html: '<p>It is at the shed.</p>' })
+  // By the browser alone, as it is a link.
+  const page = await signIn(browser, ANA, 'To do', { javaScriptEnabled: false })
+  await page.goto(`/deliveries/${id}/envelope`)
+  await expect(page).toHaveURL(new RegExp(`/deliveries/${id}\\?said=no-address$`))
+  await expect(page.getByText('There is no address to put on it')).toBeVisible()
+  await expect(page.getByText('opened the envelope to print.')).toHaveCount(0)
+})
+
+test('opens the address of somebody it is to be brought to', async ({ browser }) => {
+  const id = await send({ recipient: { account: 'rosa-4@example.com' }, method: 'InPerson', subject: `Your plot key ${RUN}`, html: '<p>Here it is.</p>' })
+  const page = await signIn(browser, ANA, 'To do')
+  await page.goto(`/deliveries/${id}`)
+  const button = page.getByRole('link', { name: 'Open Their Address' }).or(page.getByRole('button', { name: 'Open Their Address' }))
+  const [opened] = await Promise.all([page.context().waitForEvent('page'), button.click()])
+  await expect(opened.locator('.to')).toContainText('422 E 11th St')
+})
+
+test('says that an app may not write to people, where the documents say so', async ({ browser }) => {
+  const id = await send({ recipient: { account: 'barred-1@example.com' }, subject: `An offer ${RUN}`, html: '<p>For you.</p>', text: 'For you.' })
+  const page = await signIn(browser, ANA, 'To do')
+  await page.goto(`/deliveries/${id}`)
+  await expect(page.getByText('Your documents do not let this app write to people this way', { exact: false })).toBeVisible()
 })
 
 test('sends another way what did not arrive', async ({ browser }) => {
@@ -168,7 +200,11 @@ test('follows a mailing, who opened it, and whom it did not reach', async ({ bro
   await expect(page.getByRole('heading', { name: 'Mailings', level: 1 })).toBeVisible()
   await page.getByRole('link', { name: subject }).click()
   await expect(page.getByText('3 people')).toBeVisible()
-  await expect(page.getByText('2 sent, with no word yet that it arrived')).toBeVisible()
+  // It is in the list of what to do as soon as one has failed, which the others may be behind.
+  await expect(async () => {
+    await page.reload()
+    await expect(page.getByText('2 sent, with no word yet that it arrived')).toBeVisible({ timeout: 1_000 })
+  }).toPass()
   await expect(page.getByText('1 not delivered')).toBeVisible()
   await expect(page.getByText('0 opened it')).toBeVisible()
   await expect(page.frameLocator('iframe[title="The letter"]').getByText('Dear [firstName],')).toBeVisible()
@@ -177,7 +213,7 @@ test('follows a mailing, who opened it, and whom it did not reach', async ({ bro
   await page.reload()
   await expect(page.getByText('0 opened it')).toBeVisible()
 
-  // The mailbox stands in for a mail program: the dots are in what is there, and some may load as it is shown.
+  // The mailbox stands in for a mail program: the dots are in what is there.
   await page.goto('/dev/mailbox')
   const mailbox = await page.content()
   const dots = [...mailbox.matchAll(/http:\/\/localhost:3150\/api\/opened\/[0-9a-f-]{36}/g)].map(([url]) => url)
@@ -186,7 +222,7 @@ test('follows a mailing, who opened it, and whom it did not reach', async ({ bro
   expect([dot.status, dot.headers.get('content-type')]).toEqual([200, 'image/gif'])
   await expect(async () => {
     await page.goto(`/mailings/${id}`)
-    await expect(page.getByText(/^[12] opened it$/)).toBeVisible({ timeout: 1_000 })
+    await expect(page.getByText('1 opened it')).toBeVisible({ timeout: 1_000 })
   }).toPass()
 
   await page.getByRole('button', { name: 'Nothing More to Do' }).click()

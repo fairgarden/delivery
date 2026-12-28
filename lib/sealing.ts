@@ -1,4 +1,4 @@
-import { hkdfSync } from 'node:crypto'
+import { createHmac, hkdfSync } from 'node:crypto'
 import { compactDecrypt, CompactEncrypt, decodeProtectedHeader } from 'jose'
 import type { Secrets } from '@fairgarden/distribution/secrets'
 
@@ -60,3 +60,16 @@ export const unseal = async (
   })
   return new TextDecoder().decode(plaintext)
 }
+
+/**
+ * What something can be told by without being kept: a mark only this deployment
+ * can make, and that says nothing to whoever reads the database. It is known for
+ * as long as the secret it was made with is there, which is a month or two.
+ */
+export const markOf = ({ current }: SealingSecrets, purpose: string, tenant: string, text: string): string => markBy(current, purpose, tenant, text)
+
+const markBy = (secret: string, purpose: string, tenant: string, text: string) => createHmac('sha256', wrappingKey(secret, `${purpose} mark`, tenant)).update(text).digest('base64url')
+
+/** Whether one is of this, by any of these secrets. */
+export const isMarkOf = ({ current, retired, upcoming }: SealingSecrets, purpose: string, tenant: string, text: string, mark: string): boolean =>
+  [current, ...retired, ...upcoming].some((secret) => markBy(secret, purpose, tenant, text) === mark)

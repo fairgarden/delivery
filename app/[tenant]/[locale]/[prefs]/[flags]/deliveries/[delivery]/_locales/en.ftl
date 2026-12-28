@@ -25,6 +25,13 @@ said-moved-on = Somebody was here before you
 said-moved-on-note = What you pressed no longer applies. This is how it stands now.
 said-bad-date = That date will not do
 said-bad-date-note = Give the day it happened: today, or a day before.
+# Why there is no envelope to print.
+said-not-now = Their address cannot be looked up right now
+said-not-now-note = No address is kept here, and the service that has it does not answer. Try again in a few minutes.
+said-no-address = There is no address to put on it
+said-no-address-note = They have taken it out of their account since this came. Ask them for it, or send it another way.
+said-not-allowed = Their address cannot be looked up for this any more
+said-not-allowed-note = What the app signed to say that it writes to them has run out, or your documents do not let it. If they still need this, the app has to send it again.
 said-bad-number = That number will not do
 said-bad-number-note = It is the long one on the green and white receipt: 20 to 22 digits.
 
@@ -43,10 +50,9 @@ files-with-it = What goes with it
 kilobytes = { NUMBER($size, maximumFractionDigits: 0) } KB
 answers = Answers
 envelope = Put it in an envelope
-envelope-note = Print one, on a business envelope (No. 10) at its actual size, or write it by hand.
+envelope-note = Open it for their address, which is looked up as you do and kept nowhere here. Print it on a business envelope (No. 10) at its actual size, or write it by hand.
 open-envelope = Open the Envelope
-# Over the two addresses that go on it.
-address-to = To
+# Over the address that goes on it.
 address-from = From
 address-from-missing = Nobody has said yet where a letter comes back to.
 address-from-set = Say Where
@@ -70,7 +76,8 @@ given-before = Do they have it already?
 went-before-note = If so, write down the day, and it no longer counts as not sent.
 bring-it = Take it to them
 bring-it-note = Give it to them, and to nobody else.
-bring-it-address = They live here:
+# On a button, which opens an envelope with it on.
+bring-it-address = Open Their Address
 say-given = Say that they have it
 given-on = Given on
 received-on = Received on
@@ -101,6 +108,8 @@ take-back = Take It Back
 
 another-way = Send it another way
 another-way-failed = Try again, or another way
+# The app’s signature has run out, or was let go once they had it.
+another-way-over = It cannot be sent again from here: there is nothing left to look up their address with. If they still need it, the app has to send it again.
 another-way-secret = There was a code or a link in it that lets somebody in, so it goes to them the way it was meant to, or not at all. They can ask for another.
 by-email = Send It by Email
 by-mail = Mail It
@@ -146,9 +155,6 @@ act-held = It goes by how often they like to hear from you.
 act-gathered = It was put together from what was waiting for them.
 act-on-paper = It goes on paper, as they asked.
 act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this has a day to be read by.
-# Variables:
-#   $to (String) - The address it went to.
-went-to = It went to { $to }.
 # Variables:
 #   $on (Date) - The day.
 #   $who (String) - Who took it.

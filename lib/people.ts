@@ -23,14 +23,14 @@ export interface Standing {
 /** Keep who signed in. Of somebody who is no member nothing is kept; of one who was, only that they are not any more. */
 export const rememberSignIn = async (
   tenant: string,
-  { sub, email, emailVerified, name, member, roles }: Pick<Session, 'sub' | 'email' | 'emailVerified' | 'name'> & { member: boolean; roles: string[] }
+  { sub, name, member, roles }: Pick<Session, 'sub' | 'name'> & { member: boolean; roles: string[] }
 ): Promise<void> => {
   const database = await db()
   if (!member) {
     await database.update(people).set({ member, roles: [], updatedAt: sql`now()` }).where(and(eq(people.tenant, tenant), eq(people.sub, sub)))
     return
   }
-  const known = { email: (emailVerified && email) || null, name, member, roles }
+  const known = { name, member, roles }
   await database
     .insert(people)
     .values({ tenant, sub, ...known })

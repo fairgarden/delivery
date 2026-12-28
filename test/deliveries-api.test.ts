@@ -36,7 +36,7 @@ describe('an email from an app', () => {
     expect(JSON.parse(body)).toMatchObject({ kind: 'Delivery', spec: { recipient: { account: 'rosa' }, from: { name: 'Membership Committee', mailbox: 'reminders' } }, status: { phase: 'Sent', method: 'Email' } })
     expect(body).not.toContain('rosa@example.org')
     expect(body).not.toContain('Ortiz')
-    expect(world.asked).toEqual([{ account: 'rosa', method: 'Email' }])
+    expect(world.asked).toEqual([{ account: 'rosa', method: 'Email', by: 'app' }])
     expect(await service.mailbox()).toMatchObject([{ ...letter, to: 'rosa@example.org', from: '"Membership Committee" <reminders@members.11th.garden>' }])
   })
 

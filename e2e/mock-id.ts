@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
 import http from 'node:http'
-import { createRemoteJWKSet, importJWK, jwtVerify, SignJWT, type JWK } from 'jose'
+import { createRemoteJWKSet, decodeJwt, importJWK, jwtVerify, SignJWT, type JWK } from 'jose'
 import Provider from 'oidc-provider'
 
 /**
@@ -81,25 +81,52 @@ const theirKeys = createRemoteJWKSet(new URL(`${DELIVERY}/auth/jwks`))
 const tokenIn = (request: http.IncomingMessage) => String(request.headers.authorization).replace('Bearer ', '')
 const digest = (body: string) => createHash('sha256').update(body).digest('base64url')
 
-/** Where somebody gets their mail: told to this service alone, for the one it asks about. */
+const lookedUp = new Set<string>()
+
+/** Where somebody gets their mail: told to this service alone, for the one it asks about, and for the app that writes to them. */
 const sayWhere = async (request: http.IncomingMessage, response: http.ServerResponse) => {
-  const { spec } = JSON.parse(await bodyOf(request)) as { spec: { account: string; method: string } }
+  const { spec } = JSON.parse(await bodyOf(request)) as { spec: { account: string; method: string; proof: string } }
   await jwtVerify(tokenIn(request), theirKeys, { issuer: 'delivery', audience: ISSUER, typ: 'fg-contact-review+jwt', subject: spec.account })
+  // And for what the app that writes to them signed itself.
+  const by = decodeJwt(spec.proof).iss === ISSUER ? { url: ISSUER, key: own } : app
+  await jwtVerify(spec.proof, await importJWK(published(by.key), 'ES256'), { issuer: by.url, audience: ISSUER, typ: 'fg-recipient+jwt', subject: spec.account, maxTokenAge: '60d' })
+  if (spec.account.startsWith('barred')) return response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
   if (spec.account.startsWith('gone')) return response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound' }))
+  // One who has an address when a letter comes for them, and has taken it out by the time somebody opens the envelope.
+  const hasMoved = spec.account.startsWith('moved') && lookedUp.has(spec.account)
+  lookedUp.add(spec.account)
   const address = spec.account.startsWith('abroad')
     ? { street_address: '12 High St', locality: 'Leeds', postal_code: 'LS1 4AP', country: 'United Kingdom' }
-    : spec.account.startsWith('nowhere')
+    : spec.account.startsWith('nowhere') || hasMoved
       ? null
       : { street_address: '422 E 11th St\nApt 5', locality: 'New York', region: 'NY', postal_code: '10009', country: 'US' }
   return response.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ status: { name: `${nameOf(spec.account)} Ortiz`, ...(spec.method === 'Email' ? { email: spec.account } : { address }) } }))
 }
 
-/** Have something sent, as an app does. */
+type Named = { account?: string }
+
+/** Have something sent, as an app does: with a signature of its own for each person it writes to. */
 const send = async (request: http.IncomingMessage, response: http.ServerResponse) => {
-  const body = await bodyOf(request)
+  const { spec } = JSON.parse(await bodyOf(request)) as { spec: { recipient?: Named; recipients?: Named[] } }
   const { searchParams } = new URL(request.url!, ISSUER)
   const isId = searchParams.get('by') === 'id'
   const { url, key } = isId ? { url: ISSUER, key: own } : app
+  const prove = async (one: Named) =>
+    one.account
+      ? {
+          ...one,
+          proof: await new SignJWT()
+            .setProtectedHeader({ alg: 'ES256', kid: key.kid, typ: 'fg-recipient+jwt' })
+            .setIssuer(url)
+            .setAudience(ISSUER)
+            .setSubject(one.account)
+            .setJti(randomUUID())
+            .setIssuedAt()
+            .setExpirationTime('60d')
+            .sign(await importJWK(key, 'ES256')),
+        }
+      : one
+  const body = JSON.stringify({ spec: { ...spec, ...(spec.recipient ? { recipient: await prove(spec.recipient) } : {}), ...(spec.recipients ? { recipients: await Promise.all(spec.recipients.map(prove)) } : {}) } })
   const token = await new SignJWT({ digest: digest(body) })
     .setProtectedHeader({ alg: 'ES256', kid: key.kid, typ: 'fg-delivery+jwt' })
     .setIssuer(url)

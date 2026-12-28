@@ -45,6 +45,7 @@ An app posts a `Delivery` to `/api/v1alpha1/deliveries`.
 <summary>Outline</summary>
 
 - Sections:
+  - Showing that you write to them
   - The app's own words
   - How it goes
   - Who is writing
@@ -205,15 +206,18 @@ what it had taken is taken again three minutes later.
 
 ## Who sees what
 
-Opening a delivery is written in its history, with who did. People are writing to
-each other here, so the title of a page never has a subject in it: that would stay
-in the browser's history.
+| | |
+| --- | --- |
+| The app that sent it | Whose account it is for, and how far along it is. Never an address, nor a tracking number, which says what town it is in. |
+| Whoever looks after deliveries | What was sent and to whom, with anything secret blacked out. |
+| Any other member | Nothing, but for [how they hear from the organization](/overview/digests) themselves. |
 
 <details>
 
 <summary>Outline</summary>
 
 - Sections:
+  - Where people are
   - What is blacked out
   - How often somebody hears from you
   - Whether somebody opened it
@@ -226,8 +230,9 @@ in the browser's history.
 
 ## The id service
 
-It knows who people are, and where they get their mail. This service asks it, and
-no app has to.
+It knows who people are, and where they get their mail. This service asks it as
+something goes to them, keeps none of what it says but their name, and no app is told
+any of it.
 
 <details>
 
@@ -235,6 +240,7 @@ no app has to.
 
 - Sections:
   - Asking where somebody is
+  - When it is asked
   - The id service's own email
 
 </details>

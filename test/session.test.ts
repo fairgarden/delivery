@@ -137,7 +137,7 @@ describe('sessions', () => {
 
     await rememberSignIn('one.test', { ...person, member: true, roles: ['officers'] })
     expect(await currentSession(here)).toMatchObject({ sub: 'person' })
-    expect(await everyone('one.test')).toMatchObject([{ sub: 'person', email: 'p@example.com', roles: ['officers'] }])
+    expect(await everyone('one.test')).toMatchObject([{ sub: 'person', roles: ['officers'] }])
 
     // Signing in anywhere once they are not one any more ends it here too, with whatever they held.
     await rememberSignIn('one.test', { ...person, member: false, roles: ['officers'] })

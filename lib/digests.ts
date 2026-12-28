@@ -87,12 +87,16 @@ const gatherFor = async ({ site, name, address, paper }: Known, account: string,
       stopUrl: `${site.url}/preferences/stop/${THIS_ONE}`,
     })
     const own = (said: string) => said.replaceAll(THIS_ONE, attemptId)
+    // The digest goes on what the app signed that is good for longest: there is nothing of this service's own that says where anybody is.
+    const { proof = null, proofExpiresAt = null } = items.reduce<Partial<Delivery>>((best, item) => ((item.proofExpiresAt?.getTime() ?? 0) > (best.proofExpiresAt?.getTime() ?? 0) ? item : best), {})
     const digest = { tenant, id, recipientName: items.findLast(({ recipientName }) => recipientName)?.recipientName ?? null }
     await tx.insert(deliveries).values({
       ...digest,
       service: OWN_NAME,
       digest: digestOf(items.map((item) => item.id).join(' ')),
       account,
+      proof,
+      proofExpiresAt,
       mailbox: 'digest',
       subject: words.subject,
       html: own(words.html),
@@ -205,7 +209,7 @@ export const letGoOfLate = async (): Promise<number> => {
     .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
     .from(deliveries)
     .innerJoin(digest, isWritten)
-    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
+    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), isNotNull(deliveries.proof), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
     .orderBy(deliveries.readBy)
     .limit(2_000)
   let done = 0

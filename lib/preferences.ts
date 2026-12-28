@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { db, type Executor } from './db.ts'
-import { moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { FORGOTTEN, moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
 import { asKept, groupKey, oftenOf, planFor, UNTOLD, type Choices, type Plan } from './often.ts'
 import { attempts, deliveries, mailings, people, preferences, type Choice } from './schema.ts'
 import { paperDigestsOf } from './settings.ts'
@@ -114,7 +114,7 @@ export const goBy = async (tx: Executor, attempt: Attempt, delivery: Delivery, p
   await moveTo(tx, attempt, plan.go === 'in-digest' ? { phase: 'Held' } : { phase: 'Cancelled', reason: 'Unwanted' })
   await tx
     .update(deliveries)
-    .set({ heldUntil: plan.go === 'in-digest' ? plan.at : null, ...(account ? { recipientName: calledBefore(tenant, account) } : {}) })
+    .set({ heldUntil: plan.go === 'in-digest' ? plan.at : null, ...(plan.go === 'in-digest' ? {} : FORGOTTEN), ...(account ? { recipientName: calledBefore(tenant, account) } : {}) })
     .where(ofDelivery(delivery))
   if (isNew) await record(tx, delivery, 'held')
 }

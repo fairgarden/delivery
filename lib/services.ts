@@ -59,7 +59,7 @@ export const servicesOf = (site: Site, source: Record<string, string | undefined
 export const REQUEST_TOKEN_TYPE = 'fg-delivery+jwt'
 
 const keys = new Map<string, ReturnType<typeof createRemoteJWKSet>>()
-const keysOf = async (site: Site, { url, isId }: Service) => {
+export const keysOf = async (site: Site, { url, isId }: Service) => {
   const at = isId ? (await serverMetadata(site)).jwks_uri! : `${url}/auth/jwks`
   if (!keys.has(at)) {
     if (keys.size > 200) keys.clear()

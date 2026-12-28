@@ -152,6 +152,7 @@ reason-returned = It came back.
 reason-not-found = Nobody was there to take it.
 reason-expired = It was of no more use by the time it could have been sent.
 reason-unreadable = What it said could not be opened any more.
+reason-not-allowed = Your documents do not let this app write to people this way, or what it signed to say that it does is no longer good.
 # News that somebody gets as often as they like, or not at all: which is not said.
 reason-up-to-them = They get it as often as they like to hear from us.
 

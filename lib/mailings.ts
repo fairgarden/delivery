@@ -8,6 +8,7 @@ import { addressesIn, MOST_DIGEST_HTML, readDigestHtml } from './digest-html.ts'
 import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, ofThisOne, sealUp, type Listed, type Mailing } from './deliveries.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress, holesIn, withoutSecrets } from './fill.ts'
+import { neededUntil, provenUntil } from './proofs.ts'
 import { attempts, deliveries, events, mailings, type Act, type Method } from './schema.ts'
 import type { Service } from './services.ts'
 import type { Site } from './site.ts'
@@ -68,11 +69,12 @@ const inBatches = async <T>(all: readonly T[], act: (some: T[]) => Promise<unkno
 const recordAll = (tx: Executor, tenant: string, ids: readonly string[], act: Act, by: string | null, method: Method) =>
   inBatches(ids, (some) => tx.insert(events).values(some.map((id) => ({ tenant, id: randomUUID(), deliveryId: id, act, by, method }))))
 
-/** What an app asked for, kept to be sent; or what it asked for before, by the same name. Throws `NotFilled` and `NotTheSame`. */
+/** What an app asked for, kept to be sent; or what it asked for before, by the same name. Throws `NotFilled`, `NotProven` and `NotTheSame`. */
 export const acceptMailing = async (site: Site, service: Service, spec: MailingSpec): Promise<{ id: string; isNew: boolean }> => {
   const { tenant } = site
   const { recipients, from, subject, html, text, files, secretValues, unsubscribe = null, trackOpens, expiresAt, idempotencyKey = null, category, readBy, campaign = null, tags } = spec
-  const marks = marksOf([recipients, from, subject, html, text, files, secretValues, unsubscribe, trackOpens, expiresAt, campaign, tags, ...leftToThem(spec)])
+  // What proves that the app writes to them is new each time it asks, and is no part of what it asks for.
+  const marks = marksOf([recipients.map(({ proof: _proof, ...whom }) => whom), from, subject, html, text, files, secretValues, unsubscribe, trackOpens, expiresAt, campaign, tags, ...leftToThem(spec)])
   const [digest] = marks
   const database = await db()
   const sameAgain = async () => {
@@ -87,6 +89,8 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
   const before = await sameAgain()
   if (before) return before
   checked(spec)
+  const until = neededUntil(spec)
+  const goodUntil = await Promise.all(recipients.map((one, place) => provenUntil(site, service, one, `spec.recipients.${place}.proof`, until)))
 
   const id = randomBytes(10).toString('hex')
   const keys = files.map((_, place) => fileKey(tenant, id, place))
@@ -94,7 +98,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
   await Promise.all(files.map(({ contentType }, place) => keep(keys[place], contents[place], contentType)))
 
   const each = await Promise.all(
-    recipients.map(async ({ account, values }) => {
+    recipients.map(async ({ account, proof, values }, place) => {
       const { kept, secrets } = withoutSecrets(values, secretValues)
       return {
         tenant,
@@ -103,6 +107,8 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
         service: service.name,
         digest,
         account,
+        proof,
+        proofExpiresAt: goodUntil[place],
         fromName: from.name ?? null,
         mailbox: from.mailbox ?? null,
         subject: fill({ subject, html: '', text: null }, kept).subject,

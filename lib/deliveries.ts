@@ -1,15 +1,16 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm'
 import type { DeliverySpec } from './api.ts'
 import { blackedOut, censor, type Words } from './censor.ts'
 import { getConfig, isPreview } from './config.ts'
-import { ContactsUnavailable, contactOf } from './contacts.ts'
+import { canLookUp, ContactsUnavailable, contactOf, NotAllowed } from './contacts.ts'
 import { db, type Executor } from './db.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress } from './fill.ts'
 import { logError } from './log.ts'
+import { neededUntil, provenUntil } from './proofs.ts'
 import { attempts, deliveries, events, incoming, mailings, readMessages, replays, type Act, type InShort, type Method, type Phase, type PostalAddress, type Reason } from './schema.ts'
-import { seal, unseal } from './sealing.ts'
+import { isMarkOf, markOf, seal, unseal } from './sealing.ts'
 import type { Service } from './services.ts'
 import type { Site } from './site.ts'
 
@@ -25,6 +26,9 @@ import type { Site } from './site.ts'
  * until it is on its way. So one with secrets goes the way it was asked to or
  * not at all: a code meant for an inbox is never printed for whoever looks
  * after deliveries.
+ *
+ * Where somebody is, is not kept at all. It is looked up as an email goes, and as
+ * an envelope is printed, by what the app signed: see `proofs.ts`.
  */
 
 /** As it is kept: one of a mailing has what is its own, and not what it says. */
@@ -92,7 +96,10 @@ export const ofDelivery = ({ tenant, id }: Pick<Delivery, 'tenant' | 'id'>) => a
 /** What this deployment was given itself. A preview may have the site's database, and what one of them was given is not the other's to send, or to have anybody see to. */
 export const ofThisOne = () => eq(deliveries.preview, isPreview())
 
-/** Where an attempt has got to, and with it the delivery it is the latest of. Once it is out of the door nobody needs the whole of it any more. */
+/** What there was to look somebody up with, let go. */
+export const FORGOTTEN = { proof: null, proofExpiresAt: null } as const
+
+/** Where an attempt has got to, and with it the delivery it is the latest of. Once it is out of the door nobody needs the whole of it any more; and once they have it, nobody needs to look them up. */
 export const moveTo = async (
   database: Executor,
   attempt: Pick<Attempt, 'tenant' | 'id' | 'deliveryId' | 'method'>,
@@ -101,12 +108,12 @@ export const moveTo = async (
   // The delivery before its attempt, everywhere: two that each have what the other waits for would have one of them fail.
   const [moved] = await database
     .update(deliveries)
-    .set({ phase, reason, method: attempt.method, ...(phase === 'Waiting' || phase === 'Sending' ? {} : { sealed: null }), updatedAt: sql`now()` })
+    .set({ phase, reason, method: attempt.method, ...(phase === 'Waiting' || phase === 'Sending' ? {} : { sealed: null }), ...(phase === 'Delivered' ? FORGOTTEN : {}), updatedAt: sql`now()` })
     .where(ofDelivery({ tenant: attempt.tenant, id: attempt.deliveryId }))
     .returning({ category: deliveries.category })
   await database
     .update(attempts)
-    .set({ ...more, phase, reason, ...(phase === 'Sending' ? {} : { nextTryAt: more.nextTryAt ?? null }), updatedAt: sql`now()` })
+    .set({ ...more, phase, reason, ...(phase === 'Sending' ? {} : { nextTryAt: more.nextTryAt ?? null }), ...(phase === 'Waiting' || phase === 'Sending' ? {} : { email: null }), updatedAt: sql`now()` })
     .where(ofAttempt(attempt))
   if (moved?.category === 'Digest') await takeAlong(database, attempt.tenant, attempt.deliveryId, { phase, reason, sentOn: more.sentOn, receivedOn: more.receivedOn })
 }
@@ -115,7 +122,11 @@ export const moveTo = async (
 const takeAlong = async (database: Executor, tenant: string, digestId: string, { phase, reason, sentOn, receivedOn }: { phase: Phase; reason: Reason | null; sentOn?: string | null; receivedOn?: string | null }) => {
   const became = { phase: phase === 'Waiting' || phase === 'Sending' ? ('Held' as const) : phase, reason, updatedAt: sql`now()` }
   const within = database.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
-  await database.update(deliveries).set(became).where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
+  // The digest has what it takes to go again by itself: only one that has not gone may have something taken out of it, to go on its own.
+  await database
+    .update(deliveries)
+    .set({ ...became, ...(phase === 'Sent' || phase === 'Delivered' || phase === 'Cancelled' ? FORGOTTEN : {}) })
+    .where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
   await database
     .update(attempts)
     .set({ ...became, ...(sentOn ? { sentOn } : {}), ...(receivedOn === undefined ? {} : { receivedOn }) })
@@ -142,6 +153,12 @@ export class NoSuchMessage extends Error {
   }
 }
 
+/** An address something went to, as it is kept: to be told by, and not read. */
+export const sentToMark = (tenant: string, email: string): string => markOf(getConfig().secrets, 'sent to', tenant, email.trim().toLowerCase())
+
+/** Whether something went to this address. */
+export const wentTo = (tenant: string, email: string, marks: readonly string[]): boolean => marks.some((mark) => isMarkOf(getConfig().secrets, 'sent to', tenant, email.trim().toLowerCase(), mark))
+
 /** What says when it goes, for telling whether something is the same as before. Nothing where it goes at once, as everything did until there was a choice. */
 export const leftToThem = ({ category, digest, readBy }: Pick<DeliverySpec, 'category' | 'digest' | 'readBy'>) => (category === 'AtOnce' ? [] : [category, digest, readBy])
 
@@ -158,14 +175,16 @@ export const marksOf = (asked: unknown): [string, ...string[]] => {
   return [by(current), ...[...retired, ...upcoming].map(by)]
 }
 
-/** What an app asked for, kept to be sent; or what it asked for before, by the same name. Throws `NotCensored`, `NotTheSame` and `NoSuchMessage`. */
+/** What an app asked for, kept to be sent; or what it asked for before, by the same name. Throws `NotCensored`, `NotTheSame`, `NotProven` and `NoSuchMessage`. */
 export const accept = async (site: Site, service: Service, spec: DeliverySpec): Promise<{ delivery: Pick<Row, 'tenant' | 'id'>; isNew: boolean }> => {
   const { tenant } = site
   const { recipient, method, from, subject, html, text = null, files, secrets, unsubscribe = null, trackOpens, expiresAt, idempotencyKey = null, category, readBy, campaign = null, tags } = spec
   const words = { subject, html, text }
   const kept = censor(words, secrets)
   const id = randomBytes(10).toString('hex')
-  const marks = marksOf([recipient, method, from, subject, html, text, files, secrets, unsubscribe, trackOpens, campaign, tags, ...leftToThem(spec)])
+  // What proves that the app writes to them is new each time it asks, and is no part of what it asks for.
+  const { proof = null, ...whom } = recipient
+  const marks = marksOf([whom, method, from, subject, html, text, files, secrets, unsubscribe, trackOpens, campaign, tags, ...leftToThem(spec)])
   const sealed = secrets.length > 0 ? await sealUp(tenant, { ...words, unsubscribe }) : null
 
   const database = await db()
@@ -177,6 +196,8 @@ export const accept = async (site: Site, service: Service, spec: DeliverySpec): 
   }
   const before = await sameAgain()
   if (before) return before
+
+  const proofExpiresAt = recipient.account !== undefined && proof !== null ? await provenUntil(site, service, { account: recipient.account, proof }, 'spec.recipient.proof', neededUntil(spec)) : null
 
   let to = { email: recipient.email ?? null, name: recipient.name ?? null }
   if (recipient.message !== undefined) {
@@ -200,6 +221,8 @@ export const accept = async (site: Site, service: Service, spec: DeliverySpec): 
         idempotencyKey,
         digest: marks[0],
         account: recipient.account ?? null,
+        proof: proofExpiresAt && proof,
+        proofExpiresAt,
         recipientName: to.name,
         fromName: from.name ?? null,
         mailbox: from.mailbox ?? null,
@@ -255,6 +278,7 @@ export const sweep = async (): Promise<void> => {
     }
     if (old.length < 500) break
   }
+  await forgetProofs(database)
   const ofMailing = database.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, mailings.tenant), eq(deliveries.mailingId, mailings.id)))
   const done = await database
     .select({ tenant: mailings.tenant, id: mailings.id, files: mailings.files })
@@ -274,6 +298,18 @@ export const sweep = async (): Promise<void> => {
   // Longer than `catchUp` looks back, or what is still in the bucket would come in again.
   await database.delete(readMessages).where(lt(readMessages.readAt, new Date(keptSince.getTime() - 30 * DAY_MS)))
   await database.delete(replays).where(lt(replays.expiresAt, new Date()))
+}
+
+/** How long after an email went it may still come back, where nothing says that it arrived: some mail servers never do. */
+const MAY_COME_BACK_MS = 7 * DAY_MS
+
+/** Let go of every proof that nobody will be looked up by any more: it has run out; nothing more is to go to them; or an email went, and has not come back. */
+export const forgetProofs = async (database: Executor): Promise<void> => {
+  const gone = and(eq(deliveries.phase, 'Sent'), eq(deliveries.method, 'Email'), lt(deliveries.updatedAt, new Date(Date.now() - MAY_COME_BACK_MS)))
+  await database
+    .update(deliveries)
+    .set(FORGOTTEN)
+    .where(and(isNotNull(deliveries.proof), or(lte(deliveries.proofExpiresAt, sql`now()`), inArray(deliveries.phase, ['Delivered', 'Cancelled']), gone)))
 }
 
 /*
@@ -396,6 +432,7 @@ export const cancel = (tenant: string, id: string, by: string) =>
     // One that is left to them can be taken back, which says no more of what they chose than leaving it does.
     if (!['Waiting', 'Failed'].includes(delivery.phase) && !canTakeBack(delivery)) throw new MovedOn()
     await moveTo(tx, attempt, { phase: 'Cancelled', reason: delivery.phase === 'Failed' ? delivery.reason : null })
+    await tx.update(deliveries).set(FORGOTTEN).where(ofDelivery(delivery))
     await record(tx, delivery, 'cancelled', { by, method: attempt.method })
   })
 
@@ -405,9 +442,12 @@ export const isUpToThem = ({ phase, reason, digestId }: Pick<Delivery, 'phase' |
 /** Whether one of those can still be taken back: it is in nobody's digest yet. */
 export const canTakeBack = (delivery: Pick<Delivery, 'phase' | 'reason' | 'digestId'>): boolean => delivery.digestId === null && isUpToThem(delivery)
 
-/** Whether it can go another way than it was asked to, or that way again. Not with secrets in it: they were for whoever has that inbox, or that letterbox, and nobody else. */
-export const canGoAgain = ({ censored, phase, method, account, digestId }: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId'>): boolean =>
+/** Whether it is where it could go another way than it was asked to, or that way again. Not with secrets in it: they were for whoever has that inbox, or that letterbox, and nobody else. */
+export const couldGoAgain = ({ censored, phase, method, account, digestId }: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId'>): boolean =>
   !censored && account !== null && digestId === null && (phase === 'Failed' || (phase === 'Waiting' && isPaper(method)))
+
+/** And whether it still can: there is something to look them up with, until the app's signature runs out. After that the app has to ask for it again. */
+export const canGoAgain = (delivery: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId' | 'proof' | 'proofExpiresAt'>): boolean => couldGoAgain(delivery) && canLookUp(delivery)
 
 /** Have it go again, that way or another. The queue sees to it. */
 export const sendAgain = (tenant: string, id: string, by: string, method: Method) =>
@@ -474,25 +514,27 @@ export const wasRead = async (tenant: string, id: string, by: string): Promise<v
   if (!lately) await record(database, { tenant, id }, 'read', { by })
 }
 
-/** Their address as the id service has it now, for an envelope: it may have been some days since this came. The one kept is what there is where that cannot be asked. */
-export const addressNow = async (site: Site, id: string, by: string): Promise<{ name: string | null; address: PostalAddress | null } | undefined> => {
+/** Why there is no envelope: nobody can say where they are at the moment, nobody has written it down, or there is nothing left to look it up with. */
+export type NoEnvelope = 'not-now' | 'no-address' | 'not-allowed'
+
+/** Where a letter goes, as the id service has it now, for an envelope: it is kept nowhere here, and it may have been some days since this came. Undefined where there is no letter to go. */
+export const addressNow = async (site: Site, id: string, by: string): Promise<{ name: string | null; address: PostalAddress } | NoEnvelope | undefined> => {
   const found = await findDelivery(site.tenant, id)
   const attempt = found?.attempts[0]
   if (!found || !attempt || !isPaper(attempt.method) || attempt.phase !== 'Waiting') return undefined
   const { delivery } = found
-  const database = await db()
-  await record(database, delivery, 'envelope', { by, method: attempt.method })
-  const kept = { name: delivery.recipientName, address: attempt.address }
-  if (!delivery.account) return kept
+  const { account, proof, proofExpiresAt } = delivery
+  if (account === null) return 'no-address'
   try {
-    const contact = await contactOf(site, delivery.account, attempt.method)
-    if (!contact?.address) return kept
-    await database.update(attempts).set({ address: contact.address }).where(ofAttempt(attempt))
+    const contact = await contactOf(site, { account, proof, proofExpiresAt }, attempt.method)
+    if (!contact?.address) return 'no-address'
+    await record(await db(), delivery, 'envelope', { by, method: attempt.method })
     return { name: contact.name, address: contact.address }
   } catch (error) {
+    if (error instanceof NotAllowed) return 'not-allowed'
     if (!(error instanceof ContactsUnavailable)) throw error
-    logError('[delivery] an address could not be looked up again', error)
-    return kept
+    logError('[delivery] an address could not be looked up for an envelope', error)
+    return 'not-now'
   }
 }
 

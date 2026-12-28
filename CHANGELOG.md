@@ -2,6 +2,10 @@
 
 ## 0.1.0-alpha.1
 
+- **Breaking:** an app signs that it writes to each person, in `recipient.proof`, and in each of a mailing's `recipients`. The id service tells where somebody is for that signature and this service's own together, and for neither alone ([#2](https://github.com/fairgarden/delivery/pull/2))
+- No address is kept: each is looked up as an email goes, or as an envelope is opened. The app's signature is let go once they have it ([#2](https://github.com/fairgarden/delivery/pull/2))
+- An app that the organization's documents do not let write to people is told so, with the reason `NotAllowed` ([#2](https://github.com/fairgarden/delivery/pull/2))
+
 ## 0.1.0-alpha.0
 
 - Apps have something sent to a member by their account: by email, by mail, by Certified Mail, or by hand. The app writes the HTML and the plain text, and is never told where the person is

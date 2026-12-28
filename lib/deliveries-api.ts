@@ -11,6 +11,7 @@ import { catchUp, fileOf } from './incoming.ts'
 import { logError } from './log.ts'
 import { acceptMailing, deliveriesOf, mailingAsObject, NotFilled } from './mailings.ts'
 import { hasten } from './preferences.ts'
+import { NotProven } from './proofs.ts'
 import { sendNow, workThrough, WORKS_FOR_MS } from './queue.ts'
 import { readSigned, type Service } from './services.ts'
 import { toKeep } from './shown.ts'
@@ -103,7 +104,7 @@ const taking = async <Schema extends z.ZodType>(request: Request, segment: unkno
     return await take(site, signed.service, data)
   } catch (error) {
     if (error instanceof TooLargeError) return failure(413, 'RequestEntityTooLarge', 'That is more than can be sent.')
-    if (error instanceof NotCensored || error instanceof NotFilled) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
+    if (error instanceof NotCensored || error instanceof NotFilled || error instanceof NotProven) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
     if (error instanceof NoSuchMessage) return failure(422, 'Invalid', 'spec.recipient.message: this app was given no such message, or it does not say where an answer goes.')
     if (error instanceof NotTheSame) return failure(409, 'Conflict', 'spec.idempotencyKey: something else was sent with this one.')
     logError('[delivery] a request could not be taken', error)

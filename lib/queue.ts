@@ -1,10 +1,10 @@
-import { and, count, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm'
 import { answerTo, writerAt } from './addresses.ts'
 import { withChoices } from './at-its-foot.ts'
 import { getConfig, isPreview } from './config.ts'
-import { ContactsUnavailable, contactOf } from './contacts.ts'
+import { ContactsUnavailable, contactOf, NotAllowed, type Contact } from './contacts.ts'
 import { db } from './db.ts'
-import { filesUnder, inFull, isPaper, moveTo, ofAttempt, ofDelivery, record, today, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { filesUnder, inFull, isPaper, moveTo, ofAttempt, ofDelivery, record, sentToMark, today, whole, type Attempt, type Delivery } from './deliveries.ts'
 import { carrierAt, NotSent, patternAt, sendEmail, type Provider } from './email.ts'
 import { filesOf } from './files.ts'
 import { endTurn, heldAmong, hold, keepTurn, letThrough, placeInLine, slowDown, takeTurn } from './gates.ts'
@@ -14,6 +14,7 @@ import { withDot } from './opens.ts'
 import { isLeftToThem } from './preferences.ts'
 import { attempts, deliveries, mailings, OWN_NAME, type Act, type HeldFor } from './schema.ts'
 import { servicesOf } from './services.ts'
+import { isDomestic } from './settings.ts'
 import { onlySite, siteToDo, type Site } from './site.ts'
 import { stopUrl } from './unsubscribe.ts'
 
@@ -92,19 +93,6 @@ const again = (attempt: Attempt, delivery: Delivery): Promise<void> => {
   return wait === undefined ? moved(attempt, delivery, { phase: 'Failed', reason: 'NotReached', tries }, 'failed') : moved(attempt, delivery, { phase: 'Waiting', tries, nextTryAt: new Date(Date.now() + wait) })
 }
 
-/** What to call somebody whom nothing has gone to yet, for a list of what is held. It is no matter if that is not known: their digest asks again. */
-const nameFor = async (site: Site, { id, account }: Pick<Delivery, 'id' | 'account'>): Promise<void> => {
-  const nameless = and(ofDelivery({ tenant: site.tenant, id }), isNull(deliveries.recipientName))
-  const database = await db()
-  if (!account || (await database.$count(deliveries, nameless)) === 0) return
-  try {
-    const contact = await contactOf(site, account, 'Email')
-    if (contact) await database.update(deliveries).set({ recipientName: contact.name }).where(nameless)
-  } catch (error) {
-    if (!(error instanceof ContactsUnavailable)) throw error
-  }
-}
-
 /** One go at an attempt: where it is to go, and, for an email, sending it there. One that is `wanted` now goes even where the rest wait, and finds out whether they still have to. */
 const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: Delivery, wanted: boolean): Promise<void> => {
   const { tenant } = site
@@ -118,8 +106,28 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
   // Taken so often, and never once put down: it is what stops whoever has it.
   if (attempt.tries > AGAIN_AFTER_MS.length) return is({ phase: 'Failed', reason: 'NotReached' }, 'failed')
 
+  const contactsHeld = await heldAmong([contactsAt(tenant)])
+  /** Where they are, as the id service has it, or why that is not to be had. Their name is written down, and nothing else. */
+  const look = async (account: string): Promise<Contact | 'NoAccount' | 'NotAllowed' | 'Unavailable'> => {
+    try {
+      const contact = await contactOf(site, { account, proof: delivery.proof, proofExpiresAt: delivery.proofExpiresAt }, attempt.method)
+      if (contactsHeld.length > 0) await letThrough([contactsAt(tenant)])
+      if (contact) await database.update(deliveries).set({ recipientName: contact.name }).where(ofDelivery(delivery))
+      return contact ?? 'NoAccount'
+    } catch (error) {
+      if (error instanceof NotAllowed) return 'NotAllowed'
+      if (!(error instanceof ContactsUnavailable)) throw error
+      logError(`[delivery] ${delivery.id} from ${delivery.service} waits for the id service`, error)
+      await hold(contactsAt(tenant), 'Contacts', HELD_FOR_MS.Contacts)
+      return 'Unavailable'
+    }
+  }
+  // Whether its app may write to them at all is found out as it comes, and not when their digest is due. Where that cannot be asked now, the digest asks.
+  let known: Contact | 'NoAccount' | 'NotAllowed' | 'Unavailable' | undefined
+  if (delivery.account && delivery.recipientName === null && (delivery.category === 'CanWait' || delivery.category === 'Required') && contactsHeld.every(({ forMs }) => forMs === 0)) known = await look(delivery.account)
+  if (known === 'NoAccount' || known === 'NotAllowed') return is({ phase: 'Failed', reason: known }, 'failed')
   // News waits for whoever would rather have it all together, and is not sent to whoever would rather not.
-  if (await isLeftToThem(attempt, delivery)) return nameFor(site, delivery)
+  if (await isLeftToThem(attempt, delivery)) return
 
   const [carrier, pattern] = [carrierAt(site), patternAt(site)]
   const from = pattern && writerAt(pattern, tenant, delivery, siteName)
@@ -127,35 +135,28 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
   // Nothing is set up to send it with, or it has nobody to be from: its turn comes once somebody has seen to that.
   if (!paper && (!carrier || !from)) return later(HELD_FOR_MS.Account)
   const ways = paper || !carrier || !from ? [] : [carrier, domainAt(carrier, from.address)]
-  const held = await heldAmong(delivery.account ? [...ways, contactsAt(tenant)] : ways)
+  const held = [...(await heldAmong(ways)), ...(delivery.account ? contactsHeld : [])]
   const still = Math.max(0, ...held.map(({ forMs }) => forMs))
   if (still > 0 && !wanted) return later(still)
 
-  let { email, address } = attempt
+  let { email } = attempt
+  let address: Contact['address']
   if (delivery.account) {
-    try {
-      const contact = await contactOf(site, delivery.account, attempt.method)
-      if (held.some(({ name }) => name === contactsAt(tenant))) await letThrough([contactsAt(tenant)])
-      if (!contact) return is({ phase: 'Failed', reason: 'NoAccount' }, 'failed')
-      email = contact.email ?? null
-      address = contact.address ?? null
-      await database.update(deliveries).set({ recipientName: contact.name }).where(ofDelivery(delivery))
-    } catch (error) {
-      if (!(error instanceof ContactsUnavailable)) throw error
-      logError(`[delivery] ${delivery.id} from ${delivery.service} waits for the id service`, error)
-      await hold(contactsAt(tenant), 'Contacts', HELD_FOR_MS.Contacts)
-      return again(attempt, delivery)
-    }
+    known ??= await look(delivery.account)
+    if (known === 'Unavailable') return again(attempt, delivery)
+    if (known === 'NoAccount' || known === 'NotAllowed') return is({ phase: 'Failed', reason: known }, 'failed')
+    email = known.email ?? null
+    address = known.address
   }
   if (paper) {
     // Something can be handed to somebody wherever they are: only the post needs an address.
     if (!address && attempt.method !== 'InPerson') return is({ phase: 'Failed', reason: 'NoAddress' }, 'failed')
-    // From here on it is a person's to do.
-    return is({ phase: 'Waiting', address, tries: attempt.tries + 1 })
+    // From here on it is a person's to do, and where it goes is looked up again for the envelope.
+    return is({ phase: 'Waiting', abroad: address ? !isDomestic(address) : null, tries: attempt.tries + 1 })
   }
   if (!email) return is({ phase: 'Failed', reason: 'NoAddress' }, 'failed')
   const own = await inFull(delivery)
-  if (!own) return is({ phase: 'Failed', reason: 'Unreadable', email }, 'failed')
+  if (!own) return is({ phase: 'Failed', reason: 'Unreadable' }, 'failed')
   const words = delivery.category === 'CanWait' ? await withChoices(own, site, attempt.id, DEFAULT_LANGUAGE) : own
   const files = await filesOf(tenant, filesUnder(delivery), delivery.files)
 
@@ -175,13 +176,13 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
       unsubscribe: words.unsubscribe ?? stopUrl(site, delivery, attempt.id),
       html: delivery.trackOpens ? withDot(words.html, site, attempt.id) : words.html,
     })
-    await insist(() => is({ phase: 'Sent', email, ...sent, tries: attempt.tries + 1, sentOn: today() }, 'sent'))
+    await insist(() => is({ phase: 'Sent', sentTo: delivery.account ? sentToMark(tenant, email) : null, ...sent, tries: attempt.tries + 1, sentOn: today() }, 'sent'))
     await letThrough(held.flatMap(({ name }) => (ways.includes(name) ? [name] : [])))
   } catch (error) {
     if (!(error instanceof NotSent)) throw error
     logError(`[delivery] ${delivery.id} from ${delivery.service} was not sent`, error)
     const { why, forMs } = error
-    if (why === 'Refused') return is({ phase: 'Failed', reason: 'Refused', email, tries: attempt.tries + 1 }, 'failed')
+    if (why === 'Refused') return is({ phase: 'Failed', reason: 'Refused', tries: attempt.tries + 1 }, 'failed')
     if (why === 'Rate') {
       await slowDown(carrier!, forMs ?? 2_000)
       return later(forMs ?? 2_000)

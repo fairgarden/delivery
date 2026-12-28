@@ -7,7 +7,7 @@ An app posts a `Delivery` to `/api/v1alpha1/deliveries`.
   "apiVersion": "delivery.fairgarden.org/v1alpha1",
   "kind": "Delivery",
   "spec": {
-    "recipient": { "account": "5f0c…" },
+    "recipient": { "account": "5f0c…", "proof": "eyJ0eXAiOiJmZy1yZWNpcGllbnQrand0…" },
     "method": "Email",
     "from": { "name": "Membership Committee", "mailbox": "reminders" },
     "subject": "Your dues for 2027",
@@ -26,6 +26,33 @@ News is not sent like this one. Give it a `category` and a digest version, and i
 [as often as each person likes](/overview/digests).
 
 The same to many people is [a `Mailing`](/overview/mailings).
+
+## Showing that you write to them
+
+Beside each account goes a `proof`: a token the app signs that it writes to this
+person. It is for the id service, which tells where somebody is for that alone, and
+this service [passes it on](/overview/id#asking-where-somebody-is).
+
+| | |
+| --- | --- |
+| Header | `typ` is `fg-recipient+jwt` |
+| `iss`, `aud` | The app's URL, as in [the request's own](#proving-which-app-it-is), and the id service's |
+| `sub` | The account |
+| `iat`, `exp`, `jti` | For 60 days at most |
+
+They are looked up as it goes to them, which may be some time after you send it. So
+have a proof last:
+
+- as long as `expiresAt`, for a code;
+- 40 days or more, for anything [a digest](/overview/digests) may bring, unless it is over sooner;
+- 60 days, for anything else. A letter may come back, and go another way.
+
+One that is wrong, or too short, is refused with a 422, and nothing is sent. Keep the
+key you signed it with at `/auth/jwks` until the last of them has run out: the id service
+checks it then, and not only now.
+
+Asking again by the same `idempotencyKey` is asking for the same thing, whichever proof
+comes with it.
 
 ## The app's own words
 
