@@ -172,7 +172,7 @@
         "example": "5"
       },
       "FG_DELIVERY_PREVIEW_EMAIL": {
-        "description": "true has previews send real email. Without it, a preview keeps its email in a mailbox of its own, which only the people of the project can open.",
+        "description": "true has previews send real email, which takes FG_DELIVERY_EMAIL_ADDRESS there too. Without it, a preview keeps its email in a mailbox of its own, which only the people of the project can open: so nobody can sign in on one that is open to everybody.",
         "example": "true"
       },
       "FG_DELIVERY_RESEND_WEBHOOK_SECRET": {

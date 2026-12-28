@@ -44,9 +44,10 @@ database as the site: neither sends what the other was given, or has it in its *
 Whoever reads that mailbox could sign in as anybody. So it shows its email only while
 [Deployment Protection](https://vercel.com/docs/deployment-protection) is on, as it is
 unless somebody turned it off. The preview finds that out by asking for its own page as a
-stranger.
+stranger. A preview that is open to everybody has to send real email for anybody to sign in
+there.
 
 | To have a preview | |
 | --- | --- |
-| Send real email | `FG_DELIVERY_PREVIEW_EMAIL=true` |
+| Send real email | `FG_DELIVERY_PREVIEW_EMAIL=true`, and an [address](/overview/addresses) it is from |
 | Show its mailbox to anybody | `FG_DELIVERY_MOCK_EMAIL=true` |
