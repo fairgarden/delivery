@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.2
+
 ## 0.1.0-alpha.1
 
 - **Breaking:** an app signs that it writes to each person, in `recipient.proof`, and in each of a mailing's `recipients`. The id service tells where somebody is for that signature and this service's own together, and for neither alone ([#2](https://github.com/fairgarden/delivery/pull/2))
