@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
 ## 0.1.0-alpha.3
 
 - Fixed: whoever signed out at the id service, or in another app, stayed signed in here for up to 12 hours, with *To do* open to the next person at that computer. They are signed out here at once: in that browser, or in all of them where they signed out everywhere. Nothing that is pressed on a page that was open is taken ([#7](https://github.com/fairgarden/delivery/pull/7))
