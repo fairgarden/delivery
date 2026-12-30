@@ -25,7 +25,7 @@ export interface Kept extends Choices {
 /** One thing at a time for each person, until this transaction is done: what is held for them, and what they say of it, are never each a step behind the other. */
 export const holdStill = (tx: Executor, tenant: string, account: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`delivery ${tenant} ${account}`}, 0))`)
 
-/** The same, where somebody else who is at it is enough. */
+/** The same, but false at once where somebody else has hold of them, who may be at something else. */
 export const holdStillNow = async (tx: Executor, tenant: string, account: string): Promise<boolean> => {
   const { rows } = await tx.execute<{ held: boolean }>(sql`select pg_try_advisory_xact_lock(hashtextextended(${`delivery ${tenant} ${account}`}, 0)) as held`)
   return rows[0].held
@@ -260,8 +260,8 @@ export const saveChoices = async (tenant: string, account: string, by: string, w
       const plan = planned(delivery, choices, { now, paper })
       // It is due, and goes with the next that is written.
       if (plan.go === 'in-digest' && delivery.heldUntil && delivery.heldUntil <= now) continue
-      // As it comes, from now on: what has come so far is one email, and not one each.
-      if (plan.go === 'now' && oftenOf(choices, delivery) === 'AsItComes') await tx.update(deliveries).set({ heldUntil: now }).where(ofDelivery(delivery))
+      // As it comes, from now on: what has come so far is one email, and not one each. Due by the database's clock, which it is looked for by.
+      if (plan.go === 'now' && oftenOf(choices, delivery) === 'AsItComes') await tx.update(deliveries).set({ heldUntil: sql`now()` }).where(ofDelivery(delivery))
       else await goBy(tx, attempt, delivery, plan)
     }
     // On paper from now on, and there is to be time to print and mail what still waits. Anything else is asked once that is due.
@@ -302,7 +302,7 @@ export interface Somebody {
 /** Everybody this service has a name for: whoever something was sent to, and whoever has signed in here. */
 const everybody = (tenant: string) => sql`(
   select account, coalesce(max(signed_in), (array_agg(sent_to order by at desc) filter (where sent_to is not null))[1]) as name from (
-    select ${people.sub} as account, ${people.name} as signed_in, null::text as sent_to, null::timestamptz as at from ${people} where ${people.tenant} = ${tenant}
+    select ${people.sub} as account, ${people.name} as signed_in, null::text as sent_to, null::timestamptz as at from ${people} where ${people.tenant} = ${tenant} and (${people.forgetAt} is null or ${people.member})
     union all
     select ${deliveries.account}, null, ${deliveries.recipientName}, ${deliveries.createdAt} from ${deliveries} where ${deliveries.tenant} = ${tenant} and ${deliveries.account} is not null
   ) known group by account

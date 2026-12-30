@@ -1,9 +1,11 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { scriptsAreThere } from './pages'
 
 /** Signing in: with the id service, at once, and what somebody sees where that did not work. */
 test.describe.configure({ mode: 'parallel' })
 
 const MOCK_ID = 'http://localhost:3151'
+const RUN = Date.now().toString(36)
 
 const title = (page: Page, name: string) => expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
 
@@ -147,4 +149,61 @@ test('is over once they sign out, and nobody is sent to sign in again', async ({
   await expect(page.getByText('You are signed out here.')).toBeVisible()
   await page.getByRole('link', { name: 'Sign In' }).click()
   await letIn(page, 'To do')
+})
+
+/** Somebody who looks after deliveries, on *To do*, with a form open in another tab. A minute has gone by since: before that, whoever is sent to sign in again is told so first. */
+const inTwoTabs = async (browser: Browser, login: string) => {
+  const context = await browser.newContext()
+  const [toDo, form] = [await context.newPage(), await context.newPage()]
+  await toDo.goto('/')
+  await letIn(toDo, 'To do', login)
+  await form.goto('/settings')
+  await scriptsAreThere(form)
+  await context.clearCookies({ name: 'fg_delivery_came' })
+  return { context, toDo, form }
+}
+const follow = (page: Page) => page.getByRole('link', { name: 'Everything sent' }).click()
+/** What is pressed gets nowhere, and stays as it was filled in. */
+const pressInVain = async (form: Page) => {
+  await form.getByLabel('Street').fill('1 Nobody Lane')
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(form.getByRole('alert').filter({ hasText: "You're signed out." })).toBeVisible()
+  await expect(form.getByLabel('Street')).toHaveValue('1 Nobody Lane')
+}
+
+test('is over in every tab once somebody signs out at the id service, and in no other browser', async ({ browser }) => {
+  const login = `ana-${RUN}-out@example.com`
+  const [{ context, toDo, form }, elsewhere] = [await inTwoTabs(browser, login), await inTwoTabs(browser, login)]
+  const id = await context.newPage()
+  await id.goto(`${MOCK_ID}/session/end`)
+  await id.getByRole('button', { name: /Yes, sign me out/ }).click()
+  await expect(id).toHaveURL(new RegExp(`^${MOCK_ID}/session/end/success`))
+
+  // The next page that is open, and the next one that is opened: neither has anything of anybody's.
+  await follow(toDo)
+  await id.goto('/')
+  for (const page of [toDo, id]) {
+    await expect(page).toHaveURL(new RegExp(`^${MOCK_ID}/`))
+    await expect(page.getByPlaceholder('Enter any login')).toBeVisible()
+  }
+  await pressInVain(form)
+  for (const [page, path, name] of [[elsewhere.toDo, '/', 'To do'], [elsewhere.form, '/settings', 'Settings']] as const) {
+    await page.goto(path)
+    await title(page, name)
+  }
+  await expect(elsewhere.form.getByLabel('Street')).not.toHaveValue('1 Nobody Lane')
+})
+
+test('is over with a position, for somebody who is then told anew what they are', async ({ browser, request }) => {
+  const login = `ana-${RUN}-was@example.com`
+  const { toDo, form } = await inTwoTabs(browser, login)
+  expect((await request.post(`${MOCK_ID}/test/leaves?account=${encodeURIComponent(login)}`)).status()).toBe(204)
+  await pressInVain(form)
+  // An ID token says only in which second it is from, and one from the second of what ended the last is over as well.
+  await toDo.waitForTimeout(1_000)
+  // The id service still knows them, so they are straight back: as a member, with nothing to look after.
+  await follow(toDo)
+  await title(toDo, 'How you hear from us')
+  await toDo.goto('/')
+  await title(toDo, 'How you hear from us')
 })

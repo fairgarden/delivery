@@ -111,13 +111,16 @@ export interface AttachedFile {
   size: number
 }
 
-/** Someone who has signed in here, keyed by the `sub` the id service gives them. */
+/** When the id service last said each of these of somebody, by its own clock, in milliseconds. */
+export type Told = Partial<Record<'name' | 'email' | 'membership', number>>
+
+/** Someone who has signed in here, or of whom the id service said something while they may be about to, keyed by the `sub` the id service gives them. */
 export const people = pgTable(
   'delivery_people',
   {
     tenant: tenant(),
     sub: text('sub').notNull(),
-    /** As of their last sign-in. */
+    /** As of their last sign-in, or as the id service said since. */
     name: text('name'),
     /** A member in good standing, as the members service said at their last sign-in. */
     member: boolean('member').notNull().default(false),
@@ -125,7 +128,16 @@ export const people = pgTable(
     roles: jsonb('roles').$type<string[]>().notNull().default([]),
     /** When the members service said that what they are has changed: a session from before is over. */
     sessionsEndedAt: at('sessions_ended_at'),
+    /** When the id service said that every sign-in of theirs was over, by its own clock: a session by an ID token from before is over. */
+    signedOutAt: at('signed_out_at'),
+    /** Each sign-in there that is over, by its `sid`, and until when that matters, in milliseconds. */
+    endedSignIns: jsonb('ended_sign_ins').$type<Record<string, number>>().notNull().default({}),
+    /** Of an address there is only this: which it is, is kept nowhere. */
+    told: jsonb('told').$type<Told>().notNull().default({}),
+    /** Null of whoever was ever a member. Of anybody else, all this is only for a session of theirs to go by, and is forgotten then. */
+    forgetAt: at('forget_at'),
     createdAt: createdAt(),
+    /** When it was last written here whether they are a member, and with which roles. */
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.tenant, table.sub] })]

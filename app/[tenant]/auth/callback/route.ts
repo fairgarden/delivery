@@ -1,8 +1,8 @@
 import { completeSignIn } from '@fairgarden/delivery/lib/auth'
 import { beganJustNow, pageIn } from '@fairgarden/delivery/lib/flow-state'
 import { href } from '@fairgarden/delivery/lib/href'
-import { readsHere, rememberSignIn } from '@fairgarden/delivery/lib/people'
 import { logError } from '@fairgarden/delivery/lib/log'
+import { databaseNow, rememberSignIn } from '@fairgarden/delivery/lib/people'
 import { rememberPerson } from '@fairgarden/delivery/lib/remember'
 import { afterSignIn, keepForAgain, knownSession, saveCame, startSession, takeFlow } from '@fairgarden/delivery/lib/session'
 import { resolveSite } from '@fairgarden/delivery/lib/site'
@@ -38,16 +38,20 @@ export const GET = async (request: Request, { params }: Params) => {
   if (query.has('error')) return failed(query.get('error')!)
 
   try {
-    const { session, member, roles, preferences } = await completeSignIn(site, search, flow)
-    await rememberSignIn(site.tenant, { ...session, member, roles })
+    // From before the code is exchanged: what ends their sessions from then on ends this one, which may say what they were until then.
+    const at = await databaseNow()
+    const { session: told, member, roles, preferences } = await completeSignIn(site, search, flow)
+    const session = { ...told, at }
+    const known = await rememberSignIn(site.tenant, { ...session, member, roles })
+    // It was ended while they were on the way here.
+    if (!known) return failed('ended_meanwhile')
     await startSession(site, session)
     await saveCame(site)
     // Back where they started, in the language they read: the id service may
     // have just asked them.
     const locale = await rememberPerson(site, preferences)
     // Somebody who is no member is told so on the front page. The page they came for is kept, for when they are one.
-    const { reads } = await readsHere(site.tenant, session.sub)
-    const to = await afterSignIn(site, { sub: session.sub, reads, returnTo: page, again: flow.again })
+    const to = await afterSignIn(site, { sub: session.sub, reads: known.reads, returnTo: page, again: flow.again })
     return Response.redirect(`${origin}${href(to, { tenant, locale })}`, 303)
   } catch (error) {
     logError('[delivery] sign-in failed', error)

@@ -7,8 +7,12 @@ test('sends the digests from the mailbox, without waiting for the day', async ({
   const spec = { from: { name: 'Garden Committee' }, recipient: { account }, subject: title, html: '<p>Seeds.</p>', text: 'Seeds.', category: 'CanWait', digest }
   expect((await fetch('http://localhost:3151/test/send?by=members&what=deliveries', { method: 'POST', body: JSON.stringify({ spec }) })).status).toBe(201)
   // Nobody has to be signed in, as whoever works on this is reading what would sign them in.
-  await page.goto('/dev/mailbox')
-  await page.getByRole('button', { name: 'Send the Digests Now' }).click()
-  await expect(page.getByText(`to ${account}`).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Send the Digests Now' })).toHaveCount(0)
+  const send = page.getByRole('button', { name: 'Send the Digests Now' })
+  // It sends what is held by then. The news of a moment ago may not be yet, and then the button is there again.
+  await expect(async () => {
+    await page.goto('/dev/mailbox')
+    if (await send.isVisible()) await send.click()
+    await expect(page.getByText(`to ${account}`).first()).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 20_000 })
+  await expect(send).toHaveCount(0)
 })

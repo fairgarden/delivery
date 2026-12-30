@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
 import http from 'node:http'
 import { createRemoteJWKSet, decodeJwt, importJWK, jwtVerify, SignJWT, type JWK } from 'jose'
 import Provider from 'oidc-provider'
+import { sendEvent, type SecurityEvent } from '@fairgarden/policy/signals'
 
 /**
  * Stands in for everything this service has around it, so its browser tests
@@ -12,7 +13,13 @@ import Provider from 'oidc-provider'
  * people get their mail. Whatever login is typed is the account and its email
  * address. The name is what comes before the `-`: `ana` is an officer, and
  * everybody else a member with nothing to do here, but `guest`, who is none. It
- * cannot be reached by whoever signs in for a page with `away` in its query.
+ * takes its time to say where a letter goes to somebody with `-slow` in their
+ * login, and cannot be reached by whoever signs in for a page with `away` in
+ * its query.
+ *
+ * Whoever signs out there has that told to this service, as the id service does
+ * of the sign-in it was. `POST /test/leaves?account=` takes whatever somebody
+ * held from them, and tells it as well.
  *
  * And an app, under `/members`, that has things sent and is given what people
  * answer. `POST /test/send?by=id|members` signs a Delivery as either would, or
@@ -31,6 +38,8 @@ const own = keyNamed('mock-id')
 const app = { url: `${ISSUER}/members`, key: keyNamed('mock-members') }
 
 const ROLES: Record<string, string[]> = { ana: ['officers'] }
+/** Whoever holds none of it any more. */
+const left = new Set<string>()
 const nameOf = (sub: string) => {
   const name = sub.split('-')[0]
   return name.charAt(0).toUpperCase() + name.slice(1)
@@ -66,7 +75,7 @@ const provider = new Provider(ISSUER, {
       accountId: sub,
       async claims() {
         const name = sub.split('-')[0]
-        return { sub, email: sub, email_verified: true, name: nameOf(sub), ...(name === 'guest' ? {} : { membership: { status: 'active', since: '2026-01-01T00:00:00Z', roles: ROLES[name] ?? [] } }) }
+        return { sub, email: sub, email_verified: true, name: nameOf(sub), ...(name === 'guest' ? {} : { membership: { status: 'active', since: '2026-01-01T00:00:00Z', roles: left.has(sub) ? [] : (ROLES[name] ?? []) } }) }
       },
     }
   },
@@ -78,6 +87,18 @@ provider.use(async (ctx, next) => {
   if (ctx.path === '/request' && Buffer.from(state.split('.')[1] ?? '', 'base64url').toString().includes('away')) Object.assign(ctx, { status: 503, body: {} })
 })
 provider.on('server_error', (_ctx, error) => console.error('[mock-id]', error))
+
+type Happened = { kind: 'sessions-ended' } | { kind: 'sign-in-ended'; sid: string }
+const tell = (sub: string, happened: Happened) => sendEvent({ issuer: ISSUER, key: { ...own, kid: own.kid! }, to: DELIVERY }, { ...happened, sub, at: new Date(), jti: randomUUID() } satisfies SecurityEvent)
+// In every ID token, as the id service has it.
+Object.assign(provider.Client.prototype, { includeSid: () => true })
+// It is told by the time whoever signed out has their answer.
+provider.use(async (ctx, next) => {
+  await next()
+  const { session, params } = ctx.path === '/session/end/confirm' ? ctx.oidc : {}
+  const [sub, sid] = [session?.accountId, session?.sidFor('delivery')]
+  if (params?.logout && sub && sid) await tell(sub, { kind: 'sign-in-ended', sid })
+})
 
 const bodyOf = async (request: http.IncomingMessage) => {
   let body = ''
@@ -97,6 +118,8 @@ const sayWhere = async (request: http.IncomingMessage, response: http.ServerResp
   // And for what the app that writes to them signed itself.
   const by = decodeJwt(spec.proof).iss === ISSUER ? { url: ISSUER, key: own } : app
   await jwtVerify(spec.proof, await importJWK(published(by.key), 'ES256'), { issuer: by.url, audience: ISSUER, typ: 'fg-recipient+jwt', subject: spec.account, maxTokenAge: '60d' })
+  // Not as long as the delivery service waits for an answer: after that it asks about nobody for a while.
+  if (spec.account.includes('-slow') && spec.method !== 'Email') await new Promise((done) => setTimeout(done, 1_500))
   if (spec.account.startsWith('barred')) return response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
   if (spec.account.startsWith('gone')) return response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', details: { kind: 'accounts' } }))
   // One who has an address when a letter comes for them, and has taken it out by the time somebody opens the envelope.
@@ -146,6 +169,13 @@ const send = async (request: http.IncomingMessage, response: http.ServerResponse
   return response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text())
 }
 
+const takeAway = async (request: http.IncomingMessage, response: http.ServerResponse) => {
+  const account = new URL(request.url!, ISSUER).searchParams.get('account')!
+  left.add(account)
+  await tell(account, { kind: 'sessions-ended' })
+  return response.writeHead(204).end()
+}
+
 const given: unknown[] = []
 const take = async (request: http.IncomingMessage, response: http.ServerResponse) => {
   const body = await bodyOf(request)
@@ -159,7 +189,7 @@ const callback = provider.callback()
 http
   .createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', ISSUER)
-    const posted = request.method === 'POST' ? ({ '/api/v1alpha1/contactreviews': sayWhere, '/test/send': send, '/members/api/v1alpha1/incomingmessages': take } as const)[pathname as '/test/send'] : undefined
+    const posted = request.method === 'POST' ? ({ '/api/v1alpha1/contactreviews': sayWhere, '/test/send': send, '/test/leaves': takeAway, '/members/api/v1alpha1/incomingmessages': take } as const)[pathname as '/test/send'] : undefined
     const json = (what: unknown) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(what))
     if (posted) return void posted(request, response).catch((error: unknown) => response.writeHead(500).end(String(error)))
     if (pathname === '/health') return response.end('ok')

@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { UnsecuredJWT } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDatabase } from './helpers/database'
 
@@ -42,7 +43,9 @@ describe('sessions', () => {
     return { ...session, ...flowState, site }
   }
 
-  const person = { sub: 'person', email: 'p@example.com', emailVerified: true, name: null, idToken: 'token' }
+  /** What the id service said of them, a minute ago or so many seconds later. */
+  const toldAt = (later = 0) => new UnsecuredJWT({ sid: 'one' }).setSubject('person').setIssuedAt(Math.floor(Date.now() / 1000) - 60 + later).encode()
+  const person = { sub: 'person', email: 'p@example.com', emailVerified: true, name: null, idToken: toldAt() }
 
   it("are their site's alone: one made on one site is none on another", async () => {
     const { site, startSession, signedIn } = await load()
@@ -141,7 +144,7 @@ describe('sessions', () => {
     expect(await everyone('one.test')).toMatchObject([{ sub: 'person', roles: ['officers'] }])
 
     // Signing in anywhere once they are not one any more ends it here too, with whatever they held.
-    await rememberSignIn('one.test', { ...person, member: false, roles: ['officers'] })
+    await rememberSignIn('one.test', { ...person, idToken: toldAt(10), member: false, roles: ['officers'] })
     expect(await currentSession(here)).toBeUndefined()
     expect(await everyone('one.test')).toMatchObject([{ sub: 'person', member: false, roles: [] }])
   })

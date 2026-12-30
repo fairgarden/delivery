@@ -367,6 +367,49 @@ describe('what is due', () => {
     await waiting
   })
 
+  it('is not kept waiting by one before it that takes long to go', async () => {
+    let letGo = () => {}
+    const slow = new Promise<void>((resolve) => (letGo = resolve))
+    const asked = vi.fn()
+    answer = async () => {
+      asked()
+      await slow
+      return GOES()
+    }
+    await mailing(1)
+    const working = service.work(TENANT)
+    try {
+      await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1), 2_000)
+      answer = GOES
+      await mailing(3)
+      // It is left to whoever has the turn.
+      expect(await service.work(TENANT)).toBe(0)
+      await vi.waitFor(() => expect(got).toHaveLength(3), 3_000)
+    } finally {
+      letGo()
+    }
+    expect(await working).toBe(4)
+  })
+
+  it('is waited for, where it came just as whoever had the turn was done', async () => {
+    await mailing(1)
+    await mailing(1)
+    // The second comes just as the first turn ends, and is due in a moment: whoever brought it found the turn taken.
+    await database.pool.query(`update delivery_attempts set next_try_at = null where id = (select id from delivery_attempts order by created_at desc limit 1)`)
+    await database.pool.query(`
+      create function comes_now() returns trigger language plpgsql as $$ begin
+        update delivery_attempts set next_try_at = now() + interval '1 second' where phase = 'Waiting' and next_try_at is null;
+        return new;
+      end $$;
+      create trigger comes_now after update on delivery_gates for each row when (old.held_until is not null and new.held_until is null) execute function comes_now()`)
+    try {
+      expect(await service.work(TENANT, { waitsFor: 3_000 })).toBe(2)
+    } finally {
+      await database.pool.query('drop trigger comes_now on delivery_gates; drop function comes_now()')
+    }
+    expect(got).toHaveLength(2)
+  })
+
   it('is given up on where it stops whatever takes it, every time', async () => {
     const { id } = await send()
     await database.pool.query(`update delivery_attempts set phase = 'Sending', tries = 9, next_try_at = now()`)
