@@ -9,7 +9,7 @@ import { db, TO_CHANGE, type Executor } from './db.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress } from './fill.ts'
 import { neededUntil, provenUntil } from './proofs.ts'
-import { attempts, deliveries, events, incoming, mailings, readMessages, replays, type Act, type InShort, type Method, type Phase, type Reason } from './schema.ts'
+import { attempts, deliveries, events, incoming, mailings, people, readMessages, replays, type Act, type InShort, type Method, type Phase, type Reason } from './schema.ts'
 import { isMarkOf, markOf, seal, unseal } from './sealing.ts'
 import { BY_POST_DAYS, dayAt, isEarly, mailBy, zoneOf } from './send-at.ts'
 import type { Service } from './services.ts'
@@ -322,6 +322,8 @@ export const sweep = async (): Promise<void> => {
     await database.delete(readMessages).where(lt(readMessages.readAt, new Date(keptSince.getTime() - 30 * DAY_MS)))
   }
   await database.delete(replays).where(lt(replays.expiresAt, new Date()))
+  // Never a member, whatever their row says: the release before leaves that on somebody it makes one.
+  await database.delete(people).where(and(lt(people.forgetAt, new Date()), eq(people.member, false)))
 }
 
 /** How long after an email went it may still come back, where nothing says that it arrived: some mail servers never do. */

@@ -2,15 +2,16 @@ import { EncryptJWT, jwtDecrypt, type JWTPayload } from 'jose'
 import { cookies } from 'next/headers'
 import { getConfig } from './config.ts'
 import { FLOW_MINUTES, isOwnPath, WHEN } from './flow-state.ts'
-import { readsHere } from './people.ts'
+import { asOfNow, SESSION_HOURS } from './people.ts'
 import type { Site } from './site.ts'
 
 /**
  * This service's session, and the state of a sign-in in progress, each kept in
- * an encrypted cookie: nothing about a session is stored server side. Each
- * names the tenant it was made on, and is scoped to that site's path, so a
- * session on one site is never taken for one on another — on a preview,
- * where every tenant shares an origin, least of all.
+ * an encrypted cookie: nothing about a session is stored server side, but that
+ * it is over before its time (see `people.ts`). Each names the tenant it was
+ * made on, and is scoped to that site's path, so a session on one site is never
+ * taken for one on another — on a preview, where every tenant shares an origin,
+ * least of all.
  */
 
 const SESSION_COOKIE = 'fg_delivery_session'
@@ -19,8 +20,8 @@ const WANTED_COOKIE = 'fg_delivery_wanted'
 const FLOW = 'fg_delivery_flow_'
 /** That somebody came back signed in, a moment ago. It is no secret, and says nothing else. */
 const CAME = 'fg_delivery_came'
-const SESSION_HOURS = 12
 
+/** What `knownSession` hands on has the name and the address as they are now; the cookie, as they were at the sign-in. */
 export interface Session {
   /** The site it was made on: a tenant's hostname. */
   tenant: string
@@ -29,9 +30,9 @@ export interface Session {
   email?: string | null
   emailVerified: boolean
   name: string | null
-  /** Sent back to the id service when signing out, to say who. */
+  /** Sent back to the id service when signing out, to say who. It says as well which sign-in there this is from, and when that was. */
   idToken: string
-  /** When it was made, in milliseconds. */
+  /** When it began, by this database's clock, in milliseconds: from before the code it came from was exchanged. */
   at?: number
 }
 
@@ -114,9 +115,9 @@ export interface Known {
 export const knownSession = async (site: Site): Promise<Known> => {
   const session = await signedIn(site)
   if (!session) return {}
-  const { reads, since } = await readsHere(site.tenant, session.sub)
-  if (since && (session.at ?? 0) < since.getTime()) return { over: true }
-  return reads ? { session } : { outsider: session }
+  const { over, reads, ...now } = await asOfNow(session)
+  if (over) return { over }
+  return reads ? { session: { ...session, ...now } } : { outsider: { ...session, ...now } }
 }
 
 /**
@@ -127,10 +128,10 @@ export const knownSession = async (site: Site): Promise<Known> => {
  */
 export const currentSession = async (site: Site): Promise<Session | undefined> => (await knownSession(site)).session
 
-export const startSession = async (site: Site, session: Omit<Session, 'tenant' | 'at'>) => {
+export const startSession = async (site: Site, session: Omit<Session, 'tenant'>) => {
   ;(await cookies()).set(
     SESSION_COOKIE,
-    await seal({ ...session, tenant: site.tenant, at: Date.now() }, `${SESSION_HOURS}h`),
+    await seal({ ...session, tenant: site.tenant }, `${SESSION_HOURS}h`),
     { ...cookieOptions(site), maxAge: SESSION_HOURS * 60 * 60 }
   )
 }

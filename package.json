@@ -51,7 +51,7 @@
     "@fairgarden/indicators": "^0.1.0-alpha.3",
     "@fairgarden/localization": "^0.1.0-alpha.3",
     "@fairgarden/monolith": "^0.1.0-alpha.0",
-    "@fairgarden/policy": "^0.1.0-alpha.6",
+    "@fairgarden/policy": "^0.1.0-alpha.8",
     "@vercel/blob": "^2.9.0",
     "aws4fetch": "^1.0.20",
     "classnames": "^2.5.1",

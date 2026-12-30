@@ -57,6 +57,13 @@
       "when": 1798484954382,
       "tag": "0007_scheduled",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798625531435,
+      "tag": "0008_signed_out",
+      "breakpoints": true
     }
   ]
 }

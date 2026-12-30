@@ -2,8 +2,11 @@
 
 ## 0.1.0-alpha.3
 
+- Fixed: whoever signed out at the id service, or in another app, stayed signed in here for up to 12 hours, with *To do* open to the next person at that computer. They are signed out here at once: in that browser, or in all of them where they signed out everywhere. Nothing that is pressed on a page that was open is taken ([#7](https://github.com/fairgarden/delivery/pull/7))
+- Fixed: somebody who came to a position, or left one, could do here what they could before, until they signed in again. They are sent to do that with the next page they open, and come straight back with what they are now. A name that was changed is shown at once ([#7](https://github.com/fairgarden/delivery/pull/7))
 - Fixed: an email could wait for the next call of the schedule where it came while another one was slow to go, or was due in a moment, just as the last one was done ([#7](https://github.com/fairgarden/delivery/pull/7))
 - Fixed: a digest that was due could wait for the next call of the schedule where another email for the same person was being looked at, where a server's clock was ahead of the database's, or where an app in it may no longer write to people ([#7](https://github.com/fairgarden/delivery/pull/7))
+- For running it: the migration `0008_signed_out`. Rolled back past it, whoever signs out elsewhere stays signed in here for up to 12 hours, as before. Takes policy 0.1.0-alpha.8 ([#7](https://github.com/fairgarden/delivery/pull/7))
 
 ## 0.1.0-alpha.2
 

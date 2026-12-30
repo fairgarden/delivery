@@ -63,8 +63,9 @@ and finds its public keys at `/auth/jwks`. The two share no secret.
 
 ## What is kept
 
-The `sub`, the name as of the last sign-in, and their roles. A session is an encrypted cookie for 12 hours, for this site alone. What somebody
+The `sub`, the name, and their roles, as of the last sign-in or as was said since, and when that was. A session is an encrypted cookie for 12 hours, for this site alone. What somebody
 may do is asked each time, never kept in it.
 
 When what somebody is to the organization changes, Members says so with a security
-event to `POST /api/v1alpha1/securityevents`, and their sessions here are over.
+event to `POST /api/v1alpha1/securityevents`, and their sessions here are over. The id service
+says so [of whoever signs out there](/overview/id#what-it-tells-this-service), or in another app.

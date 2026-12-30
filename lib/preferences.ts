@@ -302,7 +302,7 @@ export interface Somebody {
 /** Everybody this service has a name for: whoever something was sent to, and whoever has signed in here. */
 const everybody = (tenant: string) => sql`(
   select account, coalesce(max(signed_in), (array_agg(sent_to order by at desc) filter (where sent_to is not null))[1]) as name from (
-    select ${people.sub} as account, ${people.name} as signed_in, null::text as sent_to, null::timestamptz as at from ${people} where ${people.tenant} = ${tenant}
+    select ${people.sub} as account, ${people.name} as signed_in, null::text as sent_to, null::timestamptz as at from ${people} where ${people.tenant} = ${tenant} and (${people.forgetAt} is null or ${people.member})
     union all
     select ${deliveries.account}, null, ${deliveries.recipientName}, ${deliveries.createdAt} from ${deliveries} where ${deliveries.tenant} = ${tenant} and ${deliveries.account} is not null
   ) known group by account
