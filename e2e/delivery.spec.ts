@@ -2,7 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import nodemailer, { type SendMailOptions } from 'nodemailer'
-import { listenTo, nothingThrown } from './pages'
+import { listenTo, nothingThrown, untilThere } from './pages'
 
 /** A secretary's mail, from what the apps have for people to what people write back. Each test has letters of its own, so they run side by side. */
 test.describe.configure({ mode: 'parallel' })
@@ -283,6 +283,8 @@ const newsFor = (account: string, group: string, title = `Spring planting ${RUN}
   category: 'CanWait',
   digest: { summary: 'Seeds are in the shed.', url: 'http://localhost:3151/members/news/spring' },
 })
+/** Their own page, once something is held for them, which goes by what they choose there. */
+const untilItWaits = (page: Page) => untilThere(page, '/preferences', page.getByText(/^What is waiting for you comes on Monday, /))
 /** Unfold what a button does, pressing again where the page was not ready for it the first time: it is there to press before its script is. */
 const unfold = (page: Page, name: string) =>
   expect(async () => {
@@ -306,9 +308,10 @@ test('lets a member say how often, by the group too, and has what waited go by i
   const [max, title] = ['max-5@example.com', `Compost is here ${RUN}`]
   const news = newsFor(max, 'Garden Committee', title)
   const id = await send({ ...news, digest: { url: news.digest.url, html: '<p>There are <strong>three bins</strong>.</p><ul><li>One to fill</li><li>One to turn</li></ul>' } })
-  await send(newsFor(max, 'Events Committee', `A potluck ${RUN}`))
   const page = await signIn(browser, max, 'How you hear from us')
-  await expect(page.getByText(/^What is waiting for you comes on Monday, /)).toBeVisible()
+  await untilItWaits(page)
+  await send(newsFor(max, 'Events Committee', `A potluck ${RUN}`))
+  await page.reload()
   await expect(page.getByRole('radio', { name: 'Once a week' }).first()).toBeChecked()
   await unfold(page, 'Choose for each group')
   await page.getByRole('radiogroup', { name: 'Events Committee' }).getByRole('radio', { name: 'Not at all' }).click()
@@ -436,6 +439,7 @@ test('stops news from the link in it, with nobody signed in', async ({ browser }
   const luis = 'luis-8@example.com'
   await send(newsFor(luis, 'Garden Committee'))
   const own = await signIn(browser, luis, 'How you hear from us')
+  await untilItWaits(own)
   await own.getByRole('radio', { name: 'Each time there is news' }).first().click()
   await save(own)
   await expect(own.getByText('It is saved')).toBeVisible()

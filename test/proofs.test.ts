@@ -169,6 +169,25 @@ describe('a digest with something in it of an app that may not write any more', 
     expect(html).not.toContain('Your dues')
   })
 
+  it.each([
+    ['whoever comes by', async () => (service.seeToTheRest(service.siteOf(TENANT)), whatWasLeft())],
+    ['the button in the mailbox', () => service.sendDigestsNow(service.siteOf(TENANT))],
+  ])('is put together again at once by %s, and goes', async (_, comesBy) => {
+    await made(news)
+    const meeting = await made(required, 'id')
+    await itIsDue()
+    world.turnsAway = ['app']
+    await database.pool.query('truncate delivery_mock_messages')
+    // One call alone: those that brought it have left theirs to do as well.
+    forgetWhatWasLeft()
+    await comesBy()
+    expect(await rowOf(meeting)).toMatchObject({ phase: 'Sent' })
+    const [{ html }, ...more] = await service.mailbox()
+    expect(more).toEqual([])
+    expect(html).toContain('The annual meeting')
+    expect(html).not.toContain('Your dues')
+  })
+
   const both = async (days: number) => {
     const theirs = await made({ ...news, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { days }) } })
     const meeting = await made({ ...required, recipient: { account: 'rosa', proof: await world.proofFor('rosa', { by: 'id', days: 50 }) } }, 'id')

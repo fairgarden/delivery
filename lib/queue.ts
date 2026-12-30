@@ -102,7 +102,7 @@ const again = (attempt: Attempt, delivery: Delivery): Promise<void> => {
 }
 
 /** One go at an attempt: where it is to go, and, for an email, sending it there, unless it is `early`. One that is `wanted` now goes even where the rest wait, and finds out whether they still have to. */
-const goAt = async (site: Site, siteName: string, { attempt, delivery, early }: Taken, wanted: boolean): Promise<void> => {
+const goAt = async (site: Site, siteName: string, { attempt, delivery, early }: Taken, wanted: boolean): Promise<void | 'PutBack'> => {
   const { tenant } = site
   const database = await db()
   const is = (to: Parameters<typeof moveTo>[2], act?: Act) => moved(attempt, delivery, to, act)
@@ -176,7 +176,7 @@ const goAt = async (site: Site, siteName: string, { attempt, delivery, early }: 
         else known ??= found
       }
       // One that cannot be taken apart does not go either: it has words in it that are not to be said. Where another process has it by now, this changes nothing.
-      if (refused.length > 0) return (await putBack(attempt, delivery, refused)) ? undefined : is({ phase: 'Failed', reason: 'NotAllowed' }, 'failed')
+      if (refused.length > 0) return (await putBack(attempt, delivery, refused)) ? 'PutBack' : is({ phase: 'Failed', reason: 'NotAllowed' }, 'failed')
     }
     known ??= await look(delivery.account)
     if (known === 'Unavailable') return again(attempt, delivery)
@@ -283,10 +283,10 @@ const take = async ({ email = true, only }: { email?: boolean; only?: Pick<Deliv
   return { attempt, delivery: whole(delivery, mailing), early: one.early || early }
 }
 
-const seeTo = async (site: Site, siteName: string, taken: Taken, wanted = false): Promise<void> => {
+const seeTo = async (site: Site, siteName: string, taken: Taken, wanted = false): Promise<void | 'PutBack'> => {
   const { attempt, delivery } = taken
   try {
-    await goAt(site, siteName, taken, wanted)
+    return await goAt(site, siteName, taken, wanted)
   } catch (error) {
     logError(`[delivery] ${attempt.deliveryId} could not be seen to`, error)
     // Its files could not be read, say. Where not even that can be written down, its turn comes again all the same: see GIVEN_UP_AFTER.
@@ -313,8 +313,10 @@ const nextIn = async (carrier: Provider | 'none'): Promise<number | undefined> =
  * Work through whatever is due, on every site this deployment serves, until
  * there is no more or there is no more time: then the rest is there for whoever
  * comes next. Returns how many it took up; none, where somebody else is at it.
+ * `whenPutBack` is done as soon as a digest was taken apart: the rest of it is
+ * due again, to be put together once more, and what comes of that goes as well.
  */
-export const workThrough = async (site: Site | undefined, nameOf: (site: Site) => Promise<string>, { worksFor = WORKS_FOR_MS, waitsFor = WAITS_FOR_MS } = {}): Promise<number> => {
+export const workThrough = async (site: Site | undefined, nameOf: (site: Site) => Promise<string>, { worksFor = WORKS_FOR_MS, waitsFor = WAITS_FOR_MS, whenPutBack = async () => {} }: { worksFor?: number; waitsFor?: number; whenPutBack?: () => Promise<unknown> } = {}): Promise<number> => {
   const until = Date.now() + worksFor
   const carrier = carrierAt(site) ?? 'none'
   const sites = new Map<string, Promise<{ site: Site; name: string } | undefined>>()
@@ -325,6 +327,8 @@ export const workThrough = async (site: Site | undefined, nameOf: (site: Site) =
     }
     return sites.get(tenant)!
   }
+  /** Whether something is due soon enough to be waited for, in the time there is. */
+  const isWaitedFor = (wait: number | undefined): wait is number => wait !== undefined && wait <= waitsFor && Date.now() + wait <= until
   let done = 0
   // Somebody else's came while this one was finishing, and they left it to whoever had the turn: so it is asked for once more.
   while (Date.now() < until && (await nextIn(carrier)) !== undefined && (await takeTurn())) {
@@ -344,25 +348,27 @@ export const workThrough = async (site: Site | undefined, nameOf: (site: Site) =
           const at = await siteOf(taken.attempt.tenant)
           // Of no site there could be: it is there still, for whoever wonders.
           if (!at) continue
-          const one: Promise<void> = seeTo(at.site, at.name, taken).finally(() => going.delete(one))
+          const one: Promise<void> = seeTo(at.site, at.name, taken)
+            .then(async (came) => void (came === 'PutBack' && (await whenPutBack())))
+            .catch((error: unknown) => logError('[delivery] the rest of a digest that was taken apart could not be seen to', error))
+            .finally(() => going.delete(one))
           going.add(one)
           continue
         }
+        // Looking up now and then: whoever came with something new left it to this one, which has the turn.
         if (going.size > 0) {
-          await Promise.race(going)
+          await Promise.race([...going, pause(LOOKS_UP_EVERY_MS)])
           continue
         }
         const wait = await nextIn(carrier)
-        if (wait === undefined || wait > waitsFor || Date.now() + wait > until) break
-        // Looking up now and then: whoever came with something new left it to this one, which has the turn.
+        if (!isWaitedFor(wait)) break
         await pause(Math.min(wait + 20, LOOKS_UP_EVERY_MS))
       }
       await Promise.all(going)
     } finally {
       await endTurn()
     }
-    const wait = await nextIn(carrier)
-    if (wait === undefined || wait > 0) break
+    if (!isWaitedFor(await nextIn(carrier))) break
   }
   return done
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { listenTo, nothingThrown } from './pages'
+import { listenTo, nothingThrown, untilThere } from './pages'
 
 /** What goes at a time its app gave: letters are there to print and mail from the start, and the emails wait. */
 test.describe.configure({ mode: 'parallel' })
@@ -41,15 +41,11 @@ const people = (...names: string[]) => names.map((name) => ({ account: `${name.t
 const dayOf = (at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' }).format(at)
 const inDays = (days: number) => new Date(Date.now() + days * DAY_MS)
 
-/** It is looked at who gets it how once the app has its answer, so the page may be there first. */
-const until = (page: Page, path: string, text: string | RegExp) =>
-  expect(async () => {
-    await page.goto(path)
-    await expect(page.getByText(text)).toBeVisible({ timeout: 1_000 })
-  }).toPass({ timeout: 15_000 })
+const until = (page: Page, path: string, text: string | RegExp) => untilThere(page, path, page.getByText(text))
 
+const toPress = (page: Page, name: string) => page.getByRole('link', { name }).or(page.getByRole('button', { name }))
 const opened = async (page: Page, name: string) => {
-  const [other] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name }).or(page.getByRole('button', { name })).click()])
+  const [other] = await Promise.all([page.context().waitForEvent('page'), toPress(page, name).click()])
   await other.waitForLoadState()
   return other
 }
@@ -72,7 +68,8 @@ const emailed = async (page: Page, accounts: readonly { account: string }[]) => 
 
 test('has letters to print and mail at once, while the emails wait, and sends those now', async ({ browser, browserName }) => {
   const [subject, sendAt] = [`Notice of the winter meeting ${RUN}`, inDays(3)]
-  const recipients = people('Rosa', 'May', 'Luis')
+  // May's letter takes a while to be addressed.
+  const recipients = [...people('Rosa'), { account: `may-slow-${RUN}@example.com`, values: { firstName: 'May' } }, ...people('Luis')]
   const page = await signIn(browser)
   // Rosa would rather have paper, and has said so.
   await page.goto('/settings')
@@ -90,20 +87,22 @@ test('has letters to print and mail at once, while the emails wait, and sends th
   const title = new RegExp(`^Goes out ${dayOf(sendAt)} at \\d+:\\d\\d [AP]M E[SD]T$`)
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   // Its letter is among what there is to do, with the day to mail it by.
-  await page.goto('/')
   const row = page.locator('li').filter({ hasText: subject })
+  await untilThere(page, '/', row)
   await expect(row).toHaveCount(1)
   await expect(row).toContainText(`Mail it by ${dayOf(sendAt)}`)
   await page.goto('/mailings')
   await expect(page.locator('li').filter({ hasText: subject })).toContainText('Goes out ')
 
   // May reads no email these days.
-  await page.goto(`/mailings/${id}`)
-  await page.getByRole('link', { name: 'May Ortiz' }).click()
+  const may = page.getByRole('link', { name: 'May Ortiz' })
+  await untilThere(page, `/mailings/${id}`, may)
+  await may.click()
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   await page.getByRole('button', { name: 'Mail It', exact: true }).click()
   await expect(page.getByText('It is a letter now')).toBeVisible()
-  await until(page, `/mailings/${id}`, '2 letters to print. 1 email waits until then.')
+  await untilThere(page, `/mailings/${id}`, toPress(page, 'Print All of Them'))
+  await expect(page.getByText('2 letters to print. 1 email waits until then.')).toBeVisible()
 
   // Both in one print, each on a page of its own.
   const letters = await opened(page, 'Print All of Them')
@@ -199,11 +198,12 @@ test('takes back what waits, and says of a letter that was printed not to mail i
   for (const javaScriptEnabled of [true, false]) {
     const subject = `Work day ${javaScriptEnabled ? 'in January' : 'in February'} ${RUN}`
     const recipients = people(...(javaScriptEnabled ? ['Sam', 'Ines'] : ['Kofi', 'Lena']))
-    const [first] = recipients.map(({ values }) => `${values.firstName} Ortiz`)
     const id = await send({ recipients, subject, sendAt: inDays(2).toISOString() })
     const page = await signIn(browser, { javaScriptEnabled })
-    await until(page, `/mailings/${id}`, 'No letters to print. 2 emails wait until then.')
-    await page.getByRole('link', { name: first }).click()
+    const first = page.getByRole('link', { name: `${recipients[0].values.firstName} Ortiz` })
+    await untilThere(page, `/mailings/${id}`, first)
+    await expect(page.getByText('No letters to print. 2 emails wait until then.')).toBeVisible()
+    await first.click()
     await page.getByRole('button', { name: 'Mail It', exact: true }).click()
     await expect(page.getByText('It is a letter now')).toBeVisible()
     const letter = new URL(page.url()).pathname

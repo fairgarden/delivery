@@ -32,6 +32,10 @@ import { onlySite, siteToDo, type Site } from './site.ts'
 const THIS_ONE = randomUUID()
 const AT_ONCE = 4
 const WORKS_FOR_MS = 60_000
+/** How long until it looks again whether somebody was let go of, and how many times. */
+const [LOOKS_AGAIN_MS, LOOKS_AGAIN] = [100, 50]
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 interface Known {
   site: Site
@@ -59,19 +63,18 @@ const oneOftenOf = (choices: Choices, items: readonly Delivery[]): Digest['often
   return all.size === 1 && (one === 'Weekly' || one === 'Monthly') ? one : undefined
 }
 
-/** One person's, of whatever is due for them. False where somebody else is at it, or nothing is. */
-const gatherFor = async ({ site, name, address, paper }: Known, account: string, write: (digest: Digest) => Promise<Words>): Promise<boolean> =>
+/** One person's, of whatever is due for them `now`, by the database's clock. `Busy` where something else has hold of them, which need not write a digest: it may save what they chose, or look at another email of theirs. */
+const gatherFor = async ({ site, name, address, paper }: Known, account: string, now: Date, write: (digest: Digest) => Promise<Words>): Promise<'Gathered' | 'Nothing' | 'Busy'> =>
   (await db()).transaction(async (tx) => {
     const { tenant } = site
-    if (!(await holdStillNow(tx, tenant, account))) return false
-    const now = new Date()
+    if (!(await holdStillNow(tx, tenant, account))) return 'Busy'
     const due = (await heldFor(tx, tenant, account)).filter(({ delivery }) => delivery.heldUntil && delivery.heldUntil <= now && delivery.preview === isPreview())
-    if (due.length === 0) return false
+    if (due.length === 0) return 'Nothing'
     // It is late, and some of it is over by now: news is left out, and what every member is to have says that it never went.
     const over = due.filter(({ delivery }) => delivery.expiresAt && delivery.expiresAt <= now)
     for (const { attempt, delivery } of over) await goBy(tx, attempt, delivery, delivery.category === 'Required' ? { go: 'now' } : { go: 'nowhere' })
     const items = due.flatMap((each) => (over.includes(each) ? [] : [each.delivery]))
-    if (items.length === 0) return true
+    if (items.length === 0) return 'Gathered'
 
     const choices = await choicesIn(tx, tenant, account)
     const method = paper && choices.method === 'Mail' ? ('Mail' as const) : ('Email' as const)
@@ -115,7 +118,7 @@ const gatherFor = async ({ site, name, address, paper }: Known, account: string,
       .set({ digestId: id, updatedAt: sql`now()` })
       .where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, items.map((item) => item.id))))
     await record(tx, { tenant, id }, 'gathered', { method })
-    return true
+    return 'Gathered'
   })
 
 /** Write every digest that is due, on every site this deployment serves. Returns how many people had something due. */
@@ -148,34 +151,45 @@ export const gatherDue = async (site: Site | undefined, nameOf: (site: Site) => 
 
   // Of sites this deployment no longer serves: what is held there stays, and is in nobody's way.
   const strangers = new Set<string>()
-  let [done, known] = [0, 0]
+  // Whose could not be written: the next to come by tries again, as what it was to have is held still.
+  const failed = new Set<string>()
+  const personOf = ({ tenant, account }: { tenant: string; account: string | null }) => `${tenant} ${account}`
+  let [done, known, looks] = [0, 0, 0]
   while (Date.now() < until) {
     const due = await database
-      .select({ tenant: deliveries.tenant, account: deliveries.account })
+      .select({ tenant: deliveries.tenant, account: deliveries.account, now: sql<string>`now()` })
       .from(deliveries)
       .where(and(eq(deliveries.phase, 'Held'), isNull(deliveries.digestId), lte(deliveries.heldUntil, sql`now()`), ofThisOne(), ...(strangers.size > 0 ? [notInArray(deliveries.tenant, [...strangers])] : [])))
       .groupBy(deliveries.tenant, deliveries.account)
       .orderBy(min(deliveries.heldUntil))
       .limit(100)
-    let some = 0
-    const line = [...due]
+    let [some, busy] = [0, 0]
+    const line = due.filter((one) => !failed.has(personOf(one)))
     const works = async () => {
       for (let next = line.shift(); next && Date.now() < until; next = line.shift()) {
-        const { tenant, account } = next
+        const { tenant, account, now } = next
         try {
           const at = await knownOf(tenant)
           if (!at) strangers.add(tenant)
-          else if (account && (await gatherFor(at, account, write))) some += 1
+          else if (account) {
+            const came = await gatherFor(at, account, new Date(now), write)
+            if (came === 'Gathered') some += 1
+            else if (came === 'Busy') busy += 1
+          }
         } catch (error) {
-          // The next to come by tries again: what it was to have is held still.
+          failed.add(personOf(next))
           logError('[delivery] a digest could not be written', error)
         }
       }
     }
     await Promise.all(Array.from({ length: AT_ONCE }, works))
     done += some
-    // Nobody left, or only those somebody else is at.
-    if (some === 0 && strangers.size === known) break
+    // Nobody is left, or only those something else has hold of. That is over in a moment, and need not have seen to what is due: so it looks again.
+    if (some === 0 && strangers.size === known) {
+      if (busy === 0 || looks === LOOKS_AGAIN) break
+      looks += 1
+      await pause(LOOKS_AGAIN_MS)
+    }
     known = strangers.size
   }
   return done

@@ -49,9 +49,10 @@ export const seeToTheRest = (site: Site | undefined): void =>
       each(async () => {
         // First what is due to be put together, which then goes with the rest: in the time there is for both.
         const until = Date.now() + WORKS_FOR_MS
-        await each(() => gatherDue(site, nameOf, { worksFor: WORKS_FOR_MS / 3 }))
+        const gather = () => each(() => gatherDue(site, nameOf, { worksFor: Math.min(WORKS_FOR_MS / 3, until - Date.now()) }))
+        await gather()
         await each(letGoOfLate)
-        await workThrough(site, nameOf, { worksFor: until - Date.now() })
+        await workThrough(site, nameOf, { worksFor: until - Date.now(), whenPutBack: gather })
       }),
       each(letGoOfOver),
       // What comes in is no preview's either: that would take it from under the site, and have it go to apps that are being worked on.
@@ -70,8 +71,9 @@ export const seeToTheRest = (site: Site | undefined): void =>
 /** Every digest there is something for, written and sent before this is done: where email goes no further than the mailbox here. */
 export const sendDigestsNow = async (site: Site): Promise<void> => {
   await hasten(site.tenant)
-  await gatherDue(site, nameOf)
-  await workThrough(site, nameOf)
+  const gather = () => gatherDue(site, nameOf)
+  await gather()
+  await workThrough(site, nameOf, { whenPutBack: gather })
 }
 
 /**

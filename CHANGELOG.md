@@ -2,6 +2,9 @@
 
 ## 0.1.0-alpha.3
 
+- Fixed: an email could wait for the next call of the schedule where it came while another one was slow to go, or was due in a moment, just as the last one was done ([#7](https://github.com/fairgarden/delivery/pull/7))
+- Fixed: a digest that was due could wait for the next call of the schedule where another email for the same person was being looked at, where a server's clock was ahead of the database's, or where an app in it may no longer write to people ([#7](https://github.com/fairgarden/delivery/pull/7))
+
 ## 0.1.0-alpha.2
 
 - An app can say when something is to go, in `sendAt`, up to 40 days ahead. Its emails wait for that, and whoever is to have it on paper has a letter to print and mail right away. The mailing says when it goes, and how many letters there are to print, and how many are mailed ([#5](https://github.com/fairgarden/delivery/pull/5))

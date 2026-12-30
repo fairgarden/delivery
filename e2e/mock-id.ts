@@ -12,7 +12,9 @@ import Provider from 'oidc-provider'
  * people get their mail. Whatever login is typed is the account and its email
  * address. The name is what comes before the `-`: `ana` is an officer, and
  * everybody else a member with nothing to do here, but `guest`, who is none. It
- * cannot be reached by whoever signs in for a page with `away` in its query.
+ * takes its time to say where a letter goes to somebody with `-slow` in their
+ * login, and cannot be reached by whoever signs in for a page with `away` in
+ * its query.
  *
  * And an app, under `/members`, that has things sent and is given what people
  * answer. `POST /test/send?by=id|members` signs a Delivery as either would, or
@@ -97,6 +99,8 @@ const sayWhere = async (request: http.IncomingMessage, response: http.ServerResp
   // And for what the app that writes to them signed itself.
   const by = decodeJwt(spec.proof).iss === ISSUER ? { url: ISSUER, key: own } : app
   await jwtVerify(spec.proof, await importJWK(published(by.key), 'ES256'), { issuer: by.url, audience: ISSUER, typ: 'fg-recipient+jwt', subject: spec.account, maxTokenAge: '60d' })
+  // Not as long as the delivery service waits for an answer: after that it asks about nobody for a while.
+  if (spec.account.includes('-slow') && spec.method !== 'Email') await new Promise((done) => setTimeout(done, 1_500))
   if (spec.account.startsWith('barred')) return response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
   if (spec.account.startsWith('gone')) return response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 404, reason: 'NotFound', details: { kind: 'accounts' } }))
   // One who has an address when a letter comes for them, and has taken it out by the time somebody opens the envelope.

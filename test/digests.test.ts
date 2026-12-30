@@ -1,8 +1,9 @@
+import pg from 'pg'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { declaredMigrations, migrate, rollback } from '@fairgarden/distribution/migrations'
 import type { Choices } from '@fairgarden/delivery/lib/often'
 import { forgetWhatWasLeft, whatWasLeft } from './helpers/after'
-import { ROOT, useDatabase } from './helpers/database'
+import { isServer, ROOT, useDatabase } from './helpers/database'
 import { fresh, type Service } from './helpers/fresh'
 import { TENANT, useWorld } from './helpers/world'
 
@@ -700,6 +701,84 @@ describe('whoever has what is due done', () => {
       vi.unstubAllEnvs()
     }
   })
+})
+
+it('is tried once for somebody whose cannot be written, however often the others are looked for', async () => {
+  await send(news)
+  await send({ ...news, recipient: { account: 'sam' } })
+  await itIsDue()
+  await database.pool.query(`
+    create function no_digest() returns trigger language plpgsql as $$ begin raise exception 'not this one'; end $$;
+    create trigger no_digest before insert on delivery_deliveries for each row when (new.category = 'Digest' and new.account = 'sam') execute function no_digest()`)
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    // Rosa's is written, and then it looks for more.
+    expect(await service.gather(TENANT)).toBe(1)
+    expect(logged).toHaveBeenCalledTimes(1)
+  } finally {
+    logged.mockRestore()
+    await database.pool.query('drop trigger no_digest on delivery_deliveries; drop function no_digest()')
+  }
+  // The next to come by has it.
+  expect(await service.gather(TENANT)).toBe(1)
+})
+
+/** Only on a server: see `useDatabase`. In memory the database has this process's clock, whatever that says. */
+describe.runIf(isServer)('what somebody has go each time there is news, from now on', () => {
+  it.each([
+    ['ahead of', 60_000],
+    ['behind', -60_000],
+  ])('is due at once, where a server’s clock is %s the database’s', async (_, by) => {
+    await send(news)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + by })
+    try {
+      await choose({ often: 'AsItComes' })
+      expect(await service.gather(TENANT)).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+/** Only on a server, too. */
+describe.runIf(isServer)('what is due for somebody while something else has hold of them', () => {
+  /** As the queue has while it looks at another email of theirs, or whoever saves how often they like to hear. */
+  const whileHeld = async (act: (letGo: () => Promise<unknown>) => Promise<void>) => {
+    const other = new pg.Client({ connectionString: database.url })
+    await other.connect()
+    try {
+      await other.query('begin')
+      await other.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`delivery ${TENANT} rosa`])
+      await act(() => other.query('commit'))
+    } finally {
+      await other.end()
+    }
+  }
+
+  it('is written as soon as they are let go of, and not left until somebody comes by again', async () => {
+    await send(news)
+    await itIsDue()
+    await whileHeld(async (letGo) => {
+      const gathered = service.gather(TENANT)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(await digests()).toEqual([])
+      await letGo()
+      expect(await gathered).toBe(1)
+    })
+    expect(await digests()).toHaveLength(1)
+  })
+
+  it('does not keep anybody else’s waiting, nor hold up what comes after it for long', async () => {
+    await send(news)
+    await send({ ...news, recipient: { account: 'sam' } })
+    await itIsDue()
+    await whileHeld(async () => {
+      const gathered = service.gather(TENANT)
+      await vi.waitFor(async () => expect(await digests()).toMatchObject([{ account: 'sam' }]), 1_000)
+      expect(await gathered).toBe(1)
+    })
+    expect(await service.gather(TENANT)).toBe(1)
+  }, 10_000)
 })
 
 it('is no preview’s to send after going back, which knows nothing of previews', async () => {
