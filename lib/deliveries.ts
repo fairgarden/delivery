@@ -1,16 +1,17 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, not, notExists, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { DeliverySpec } from './api.ts'
 import { blackedOut, censor, type Words } from './censor.ts'
 import { getConfig, isPreview } from './config.ts'
 import { canLookUp } from './contacts.ts'
-import { db, type Executor } from './db.ts'
+import { db, TO_CHANGE, type Executor } from './db.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress } from './fill.ts'
 import { neededUntil, provenUntil } from './proofs.ts'
 import { attempts, deliveries, events, incoming, mailings, readMessages, replays, type Act, type InShort, type Method, type Phase, type Reason } from './schema.ts'
 import { isMarkOf, markOf, seal, unseal } from './sealing.ts'
+import { BY_POST_DAYS, dayAt, isEarly, mailBy, zoneOf } from './send-at.ts'
 import type { Service } from './services.ts'
 import type { Site } from './site.ts'
 
@@ -18,8 +19,9 @@ import type { Site } from './site.ts'
  * What the organization's apps have for people, from the moment one asks until
  * it has reached them.
  *
- * An email is sent as it comes: see `queue.ts`. A letter waits until somebody
- * has printed it and taken it to the post, or to the door, and says so here.
+ * An email is sent as it comes, or at the time its app gives: see `queue.ts`. A
+ * letter waits until somebody has printed it and taken it to the post, or to the
+ * door, and says so here.
  *
  * What is kept of each is what a reader may see: its secrets are blacked out
  * before it is written down, and the whole of it is sealed beside that only
@@ -105,7 +107,6 @@ export const moveTo = async (
   attempt: Pick<Attempt, 'tenant' | 'id' | 'deliveryId' | 'method'>,
   { phase, reason = null, ...more }: { phase: Phase; reason?: Reason | null } & Partial<Omit<Attempt, 'tenant' | 'id' | 'deliveryId' | 'method' | 'phase' | 'reason'>>
 ) => {
-  // The delivery before its attempt, everywhere: two that each have what the other waits for would have one of them fail.
   const [moved] = await database
     .update(deliveries)
     .set({ phase, reason, method: attempt.method, ...(phase === 'Waiting' || phase === 'Sending' ? {} : { sealed: null }), ...(phase === 'Delivered' ? FORGOTTEN : {}), updatedAt: sql`now()` })
@@ -118,10 +119,15 @@ export const moveTo = async (
   if (moved?.category === 'Digest') await takeAlong(database, attempt.tenant, attempt.deliveryId, { phase, reason, sentOn: more.sentOn, receivedOn: more.receivedOn })
 }
 
+/** Those of them that nobody else is at, in the order that all of them are taken in: for whatever goes through many. The rest are there the next time. */
+export const whereFree = (database: Executor, which: SQL | undefined): SQL =>
+  sql`(${deliveries.tenant}, ${deliveries.id}) in ${database.select({ tenant: deliveries.tenant, id: deliveries.id }).from(deliveries).where(which).orderBy(asc(deliveries.id)).for(TO_CHANGE, { skipLocked: true })}`
+
 /** Whatever is in a digest is as far along as that is. */
 const takeAlong = async (database: Executor, tenant: string, digestId: string, { phase, reason, sentOn, receivedOn }: { phase: Phase; reason: Reason | null; sentOn?: string | null; receivedOn?: string | null }) => {
   const became = { phase: phase === 'Waiting' || phase === 'Sending' ? ('Held' as const) : phase, reason, updatedAt: sql`now()` }
-  const within = database.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
+  const within = () => database.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, digestId)))
+  await within().orderBy(asc(deliveries.id)).for(TO_CHANGE)
   // Each keeps what its app signed for as long as the digest keeps one, as each app is asked about when that goes again: see `queue.ts`.
   await database
     .update(deliveries)
@@ -130,7 +136,7 @@ const takeAlong = async (database: Executor, tenant: string, digestId: string, {
   await database
     .update(attempts)
     .set({ ...became, ...(sentOn ? { sentOn } : {}), ...(receivedOn === undefined ? {} : { receivedOn }) })
-    .where(and(eq(attempts.tenant, tenant), inArray(attempts.deliveryId, within)))
+    .where(and(eq(attempts.tenant, tenant), inArray(attempts.deliveryId, within())))
 }
 
 /** What it says in full. Undefined once that is gone, or cannot be opened any more. */
@@ -160,7 +166,17 @@ export const sentToMark = (tenant: string, email: string): string => markOf(getC
 export const wentTo = (tenant: string, email: string, marks: readonly string[]): boolean => marks.some((mark) => isMarkOf(getConfig().secrets, 'sent to', tenant, email.trim().toLowerCase(), mark))
 
 /** What says when it goes, for telling whether something is the same as before. Nothing where it goes at once, as everything did until there was a choice. */
-export const leftToThem = ({ category, digest, readBy }: Pick<DeliverySpec, 'category' | 'digest' | 'readBy'>) => (category === 'AtOnce' ? [] : [category, digest, readBy])
+export const leftToThem = ({ category, digest, readBy, sendAt, timeZone }: Pick<DeliverySpec, 'category' | 'digest' | 'readBy' | 'sendAt' | 'timeZone'>) => [
+  ...(category === 'AtOnce' ? [] : [category, digest, readBy]),
+  // The moment it is, however it is written.
+  ...(sendAt === undefined ? [] : [{ sendAt: new Date(sendAt).toISOString(), timeZone }]),
+]
+
+/** When it is to go, as it is kept. */
+export const timeOf = ({ sendAt, timeZone }: Pick<DeliverySpec, 'sendAt' | 'timeZone'>) => ({ sendAt: sendAt ? new Date(sendAt) : null, timeZone: timeZone ?? null })
+
+/** And as its app has it. */
+export const toldTime = ({ sendAt, timeZone }: Pick<Row, 'sendAt' | 'timeZone'>) => ({ ...(sendAt ? { sendAt: sendAt.toISOString() } : {}), ...(timeZone ? { timeZone } : {}) })
 
 /**
  * What tells that something asked for again is the same as before: made with a
@@ -238,6 +254,7 @@ export const accept = async (site: Site, service: Service, spec: DeliverySpec): 
         campaign,
         tags,
         readBy: readBy ? new Date(readBy) : null,
+        ...timeOf(spec),
         method,
         phase: 'Waiting',
         expiresAt: expiresAt ? new Date(expiresAt) : null,
@@ -270,14 +287,17 @@ export const sweep = async (): Promise<void> => {
   const keptSince = new Date(Date.now() - getConfig().retentionDays * DAY_MS)
   // A preview may have the site's database, and keeps things for as long as it is told itself, with its files somewhere else: so it lets go of nothing but its own.
   const settled = and(inArray(deliveries.phase, ['Sent', 'Delivered', 'Failed', 'Cancelled']), lt(deliveries.updatedAt, keptSince), ...(isPreview() ? [ofThisOne()] : []))
-  // Some at a time, each once its files are gone; and of more than there is time for, the rest the next day.
+  // Some at a time, each once its files are gone; and of more than there is time for, the rest the next day. So is one that somebody is at, with its files: it may be about to go again.
   for (let round = 0; round < 40; round++) {
-    const old = await database.select({ tenant: deliveries.tenant, id: deliveries.id, files: deliveries.files }).from(deliveries).where(settled).limit(500)
-    await letGoOf(old.flatMap(({ tenant, id, files }) => files.map((_, place) => fileKey(tenant, id, place))))
-    for (const tenant of new Set(old.map((each) => each.tenant))) {
-      await database.delete(deliveries).where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, old.flatMap((each) => (each.tenant === tenant ? [each.id] : [])))))
-    }
-    if (old.length < 500) break
+    const gone = await database.transaction(async (tx) => {
+      const old = await tx.select({ tenant: deliveries.tenant, id: deliveries.id, files: deliveries.files }).from(deliveries).where(settled).orderBy(asc(deliveries.id)).limit(500).for('update', { skipLocked: true })
+      await letGoOf(old.flatMap(({ tenant, id, files }) => files.map((_, place) => fileKey(tenant, id, place))))
+      for (const tenant of new Set(old.map((each) => each.tenant))) {
+        await tx.delete(deliveries).where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, old.flatMap((each) => (each.tenant === tenant ? [each.id] : [])))))
+      }
+      return old.length
+    })
+    if (gone < 500) break
   }
   await forgetProofs(database)
   const ofMailing = database.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, mailings.tenant), eq(deliveries.mailingId, mailings.id)))
@@ -318,7 +338,7 @@ export const forgetProofs = async (database: Executor): Promise<void> => {
   )
   // One after the other: the second goes by what the first has let go of.
   for (const over of [or(lte(deliveries.proofExpiresAt, sql`now()`), inArray(deliveries.phase, ['Delivered', 'Cancelled']), gone), goneTogether]) {
-    await database.update(deliveries).set(FORGOTTEN).where(and(isNotNull(deliveries.proof), over))
+    await database.update(deliveries).set(FORGOTTEN).where(whereFree(database, and(isNotNull(deliveries.proof), over)))
   }
 }
 
@@ -343,8 +363,8 @@ const cameOfOne = async (which: SQL | undefined, outcome: Outcome): Promise<bool
     const [found] = await tx.select({ tenant: attempts.tenant, id: attempts.id, deliveryId: attempts.deliveryId }).from(attempts).where(which).orderBy(desc(attempts.createdAt)).limit(1)
     if (!found) return false
     const delivery = { tenant: found.tenant, id: found.deliveryId }
-    await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(delivery)).for('update')
-    const [attempt] = await tx.select().from(attempts).where(ofAttempt(found)).for('update')
+    await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(delivery)).for(TO_CHANGE)
+    const [attempt] = await tx.select().from(attempts).where(ofAttempt(found)).for(TO_CHANGE)
     const [latest] = await tx.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, attempt.tenant), eq(attempts.deliveryId, attempt.deliveryId))).orderBy(desc(attempts.createdAt)).limit(1)
     // One that has been sent another way since is as far along as that is.
     if (latest?.id !== attempt.id || attempt.phase === 'Cancelled') return true
@@ -376,7 +396,7 @@ export interface Whole {
 export const findDelivery = async (tenant: string, id: string, service?: string): Promise<Whole | undefined> => {
   const database = await db()
   let delivery = await wholeOf(database, tenant, id, service)
-  if (delivery && delivery.phase === 'Waiting' && isPaper(delivery.method) && isOver(delivery)) {
+  if (delivery && delivery.phase === 'Waiting' && (isOver(delivery) || (delivery.account !== null && !canLookUp(delivery)))) {
     await letGoOfOver({ tenant, id })
     delivery = await wholeOf(database, tenant, id, service)
   }
@@ -397,34 +417,35 @@ export class MovedOn extends Error {
 }
 
 /** Do something with the latest attempt at a delivery, if it is still where that can be done. */
-const during = <T>(tenant: string, id: string, phases: readonly Phase[], act: (tx: Executor, delivery: Row, attempt: Attempt) => Promise<T>): Promise<T> =>
+export const during = <T>(tenant: string, id: string, phases: readonly Phase[], act: (tx: Executor, delivery: Row, attempt: Attempt) => Promise<T>): Promise<T> =>
   db().then((database) =>
     database.transaction(async (tx) => {
-      const [delivery] = await tx.select().from(deliveries).where(ofDelivery({ tenant, id })).for('update')
+      const [delivery] = await tx.select().from(deliveries).where(ofDelivery({ tenant, id })).for(TO_CHANGE)
       if (!delivery || !phases.includes(delivery.phase)) throw new MovedOn()
-      const [attempt] = await tx.select().from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id))).orderBy(desc(attempts.createdAt)).limit(1).for('update')
+      const [attempt] = await tx.select().from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id))).orderBy(desc(attempts.createdAt)).limit(1).for(TO_CHANGE)
       // It is going out this very moment.
       if (attempt.phase === 'Sending') throw new MovedOn()
       return act(tx, delivery, attempt)
     })
   )
 
-/** Whether a letter can still be said to have gone: it waits, or was of no more use before anybody wrote down that it went. What is written down is what happened, on whichever day that was. */
-export const mayHaveGone = ({ phase, reason, method }: Pick<Delivery, 'phase' | 'reason' | 'method'>): boolean => isPaper(method) && (phase === 'Waiting' || (phase === 'Failed' && reason === 'Expired'))
+/** Whether a letter can still be said to have gone: it waits, or could go no more, or was taken back, before anybody wrote down that it went. What is written down is what happened, on whichever day that was. Not one that its app was never to send: nobody has looked up where that would go. */
+export const mayHaveGone = ({ phase, reason, method }: Pick<Delivery, 'phase' | 'reason' | 'method'>, { abroad }: Pick<Attempt, 'abroad'>): boolean =>
+  isPaper(method) && (phase === 'Waiting' || (phase === 'Failed' && (reason === 'Expired' || (reason === 'NotAllowed' && abroad !== null))) || (phase === 'Cancelled' && reason === 'TakenBack'))
 
 /** Taken to the post. */
 export const mailed = (tenant: string, id: string, by: string, { on, tracking }: { on: string; tracking: string | null }) =>
-  during(tenant, id, ['Waiting', 'Failed'], async (tx, delivery, attempt) => {
-    if (!mayHaveGone(delivery) || attempt.method === 'InPerson') throw new MovedOn()
+  during(tenant, id, ['Waiting', 'Failed', 'Cancelled'], async (tx, delivery, attempt) => {
+    if (!mayHaveGone(delivery, attempt) || attempt.method === 'InPerson') throw new MovedOn()
     await moveTo(tx, attempt, { phase: 'Sent', sentOn: on, tracking, carriedBy: by })
     await record(tx, delivery, 'sent', { by, method: attempt.method })
   })
 
 /** Put in their hands, or signed for. */
 export const received = (tenant: string, id: string, by: string, { on, who, carriedBy }: { on: string; who: string | null; carriedBy?: string | null }) =>
-  during(tenant, id, ['Waiting', 'Sent', 'Failed'], async (tx, delivery, attempt) => {
+  during(tenant, id, ['Waiting', 'Sent', 'Failed', 'Cancelled'], async (tx, delivery, attempt) => {
     // A letter is on its way first; and an email is its provider's to say.
-    if (attempt.method === 'Email' || (delivery.phase !== 'Sent' && !(attempt.method === 'InPerson' && mayHaveGone(delivery)))) throw new MovedOn()
+    if (attempt.method === 'Email' || (delivery.phase !== 'Sent' && !(attempt.method === 'InPerson' && mayHaveGone(delivery, attempt)))) throw new MovedOn()
     await moveTo(tx, attempt, { phase: 'Delivered', receivedOn: on, receivedBy: who, ...(attempt.method === 'InPerson' ? { sentOn: on, carriedBy: carriedBy ?? by } : {}) })
     await record(tx, delivery, 'delivered', { by, method: attempt.method })
   })
@@ -452,12 +473,15 @@ export const isUpToThem = ({ phase, reason, digestId }: Pick<Delivery, 'phase' |
 /** Whether one of those can still be taken back: it is in nobody's digest yet. */
 export const canTakeBack = (delivery: Pick<Delivery, 'phase' | 'reason' | 'digestId'>): boolean => delivery.digestId === null && isUpToThem(delivery)
 
-/** Whether it is where it could go another way than it was asked to, or that way again. Not with secrets in it: they were for whoever has that inbox, or that letterbox, and nobody else. */
-export const couldGoAgain = ({ censored, phase, method, account, digestId }: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId'>): boolean =>
-  !censored && account !== null && digestId === null && (phase === 'Failed' || (phase === 'Waiting' && isPaper(method)))
+/** Whether it is where it could go another way than it was asked to, or that way again: an email too, while it waits for its time. Not with secrets in it: they were for whoever has that inbox, or that letterbox, and nobody else. */
+export const couldGoAgain = ({ censored, phase, method, account, digestId, sendAt }: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId' | 'sendAt'>): boolean =>
+  !censored && account !== null && digestId === null && (phase === 'Failed' || (phase === 'Waiting' && (isPaper(method) || isEarly({ sendAt }))))
 
 /** And whether it still can: there is something to look them up with, until the app's signature runs out. After that the app has to ask for it again. */
-export const canGoAgain = (delivery: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId' | 'proof' | 'proofExpiresAt'>): boolean => couldGoAgain(delivery) && canLookUp(delivery)
+export const canGoAgain = (delivery: Pick<Delivery, 'censored' | 'phase' | 'method' | 'account' | 'digestId' | 'sendAt' | 'proof' | 'proofExpiresAt'>): boolean => couldGoAgain(delivery) && canLookUp(delivery)
+
+/** Until when something is of use that somebody here has go again: for as long as it takes. But what still waits for its time is over when it was to be. */
+export const overOnceMore = sql<Date | null>`case when ${deliveries.sendAt} > now() then ${deliveries.expiresAt} end`
 
 /** Have it go again, that way or another. The queue sees to it. */
 export const sendAgain = (tenant: string, id: string, by: string, method: Method) =>
@@ -470,7 +494,7 @@ export const sendAgain = (tenant: string, id: string, by: string, method: Method
       await tx.update(attempts).set({ phase: 'Cancelled', nextTryAt: null, email: null, updatedAt: sql`now()` }).where(ofAttempt(attempt))
     }
     await tx.insert(attempts).values({ ...again, phase: 'Waiting', nextTryAt: sql`now()` })
-    await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method, expiresAt: null, updatedAt: sql`now()` }).where(ofDelivery(delivery))
+    await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method, expiresAt: overOnceMore, updatedAt: sql`now()` }).where(ofDelivery(delivery))
     if (delivery.category === 'Digest') await takeAlong(tx, tenant, id, { phase: 'Waiting', reason: null })
     await record(tx, delivery, attempt.method === method ? 'tried_again' : 'another_way', { by, method })
   })
@@ -482,23 +506,37 @@ export const canPrint = ({ method, phase, censored, sealed, expiresAt }: Pick<De
 /** Whether something is of no more use. */
 const isOver = ({ expiresAt }: Pick<Delivery, 'expiresAt'>): boolean => expiresAt !== null && expiresAt.getTime() <= Date.now()
 
-/** A letter that waits for a person is in no queue, so nothing there finds that it is of no more use: here each that is has failed for it, on every site, on one, or that one alone. */
+/** Whether there is nothing left to look somebody up with, and something still has to. Not for what is brought to them; nor for a letter whose envelope was opened since it was to go that way, which may be in the mail. */
+const isOutOfReach = (tx: Executor) => {
+  const since = tx.select({ at: sql`max(${attempts.createdAt})` }).from(attempts).where(and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id)))
+  const addressed = tx.select({ one: sql`1` }).from(events).where(and(eq(events.tenant, deliveries.tenant), eq(events.deliveryId, deliveries.id), eq(events.act, 'envelope'), sql`${events.doneAt} >= ${since}`))
+  return and(isNotNull(deliveries.account), ne(deliveries.method, 'InPerson'), or(isNull(deliveries.proof), lte(deliveries.proofExpiresAt, sql`now()`)), notExists(addressed))
+}
+
+/**
+ * Nothing waits that can't go any more: it is of no more use, or nobody can be
+ * looked up for it. A letter waits for a person, and an email may for a provider
+ * that takes none, so the queue does not come to either. Here each has failed for
+ * it, on every site, on one, or that one alone.
+ */
 export const letGoOfOver = async ({ tenant, id }: { tenant?: string; id?: string } = {}): Promise<void> => {
-  const over = await (await db())
+  const database = await db()
+  const over = await database
     .select({ tenant: deliveries.tenant, id: deliveries.id })
     .from(deliveries)
-    .where(and(...(tenant === undefined ? [] : [eq(deliveries.tenant, tenant)]), ...(id === undefined ? [] : [eq(deliveries.id, id)]), eq(deliveries.phase, 'Waiting'), ne(deliveries.method, 'Email'), lte(deliveries.expiresAt, sql`now()`)))
+    .where(and(...(tenant === undefined ? [] : [eq(deliveries.tenant, tenant)]), ...(id === undefined ? [] : [eq(deliveries.id, id)]), eq(deliveries.phase, 'Waiting'), or(lte(deliveries.expiresAt, sql`now()`), isOutOfReach(database))))
     .limit(500)
   for (const one of over) {
     try {
       await during(one.tenant, one.id, ['Waiting'], async (tx, delivery, attempt) => {
+        const [reach] = isOver(delivery) ? [] : await tx.select({ id: deliveries.id }).from(deliveries).where(and(ofDelivery(delivery), isOutOfReach(tx)))
         // Somebody has just had it go again, for as long as it takes.
-        if (!isOver(delivery)) return
-        await moveTo(tx, attempt, { phase: 'Failed', reason: 'Expired' })
+        if (!isOver(delivery) && !reach) return
+        await moveTo(tx, attempt, { phase: 'Failed', reason: reach ? 'NotAllowed' : 'Expired' })
         await record(tx, delivery, 'failed', { method: attempt.method })
       })
     } catch (error) {
-      // Somebody has just mailed it.
+      // Somebody has just mailed it, or it is going out.
       if (!(error instanceof MovedOn)) throw error
     }
   }
@@ -512,6 +550,31 @@ export const letterOf = async (tenant: string, id: string, by: string): Promise<
   const words = await inFull(delivery)
   if (words) await record(database, delivery, 'printed', { by, method: delivery.method })
   return words
+}
+
+/** As many letters as are printed at once: more is more than a printer has paper for. */
+export const MOST_AT_ONCE = 200
+
+/** The letters there are to mail, whole, in the order they are to be; or those of one mailing, and what is to be handed over of it too. As many as are printed at once, each as `letterOf` has it. */
+export const lettersOf = async (tenant: string, by: string, { mailing }: { mailing?: string } = {}): Promise<{ html: string }[]> => {
+  const database = await db()
+  const ids = (await lettersToTake(tenant, mailing === undefined ? { how: 'mailed' } : { mailing })).map(({ id }) => id)
+  if (ids.length === 0) return []
+  const found = await database
+    .select({ delivery: deliveries, mailing: mailings })
+    .from(deliveries)
+    .leftJoin(mailings, and(eq(mailings.tenant, deliveries.tenant), eq(mailings.id, deliveries.mailingId)))
+    .where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, ids)))
+  const all = await Promise.all(
+    found
+      .map((one) => whole(one.delivery, one.mailing))
+      .filter(canPrint)
+      .sort((one, other) => ids.indexOf(one.id) - ids.indexOf(other.id))
+      .map(async (delivery) => ({ delivery, words: await inFull(delivery) }))
+  )
+  const letters = all.flatMap(({ delivery, words }) => (words ? [{ delivery, html: words.html }] : []))
+  if (letters.length > 0) await database.insert(events).values(letters.map(({ delivery }) => ({ tenant, id: randomUUID(), deliveryId: delivery.id, act: 'printed' as const, by, method: delivery.method })))
+  return letters.map(({ html }) => ({ html }))
 }
 
 /** Somebody opened what it says. Said once an hour for each: a page is read by reloading it, too. */
@@ -539,6 +602,9 @@ export const LISTED = {
   phase: deliveries.phase,
   reason: deliveries.reason,
   digestId: deliveries.digestId,
+  readBy: deliveries.readBy,
+  sendAt: deliveries.sendAt,
+  timeZone: deliveries.timeZone,
   createdAt: deliveries.createdAt,
 }
 export type Listed = Pick<Delivery, keyof typeof LISTED>
@@ -547,24 +613,79 @@ export type Listed = Pick<Delivery, keyof typeof LISTED>
 export const onItsOwn = and(isNull(deliveries.mailingId), ne(deliveries.category, 'Digest'))
 const isDigest = eq(deliveries.category, 'Digest')
 
-/** What waits for a person: letters to print and take, and what did not arrive. An email being tried again waits for nobody. */
-export const toDo = async (tenant: string): Promise<{ failed: Listed[]; toMail: Listed[]; toHandOver: Listed[] }> => {
-  await letGoOfOver({ tenant })
+/** A letter to print and take somewhere. */
+export interface ToTake extends Listed {
+  mailingId: string | null
+  /** Whether anything goes with it that is printed by itself. */
+  hasFiles: boolean
+}
+
+/** The soonest first, by the day each is to be mailed; and of what has none, which is to go as soon as somebody can, by the day it came. */
+const dueOn = (letter: Listed): string => mailBy(letter) ?? dayAt(letter.createdAt, zoneOf(letter))
+const soonestFirst = (one: Listed, other: Listed): number => dueOn(one).localeCompare(dueOn(other)) || one.createdAt.getTime() - other.createdAt.getTime() || (one.recipientName ?? '').localeCompare(other.recipientName ?? '')
+
+/** Which letters: those that are mailed, or handed over; or a mailing's, of either. */
+export interface Which {
+  how?: 'mailed' | 'handed-over'
+  mailing?: string
+}
+
+const lettersOfThose = (tenant: string, { how, mailing }: Which) =>
+  and(
+    eq(deliveries.tenant, tenant),
+    ofThisOne(),
+    how === undefined ? ne(deliveries.method, 'Email') : how === 'mailed' ? inArray(deliveries.method, ['Mail', 'CertifiedMail']) : eq(deliveries.method, 'InPerson'),
+    ...(mailing === undefined ? [] : [eq(deliveries.mailingId, mailing)])
+  )
+
+/** A letter whose address has not been looked up yet has nothing to be done with it. */
+const isAddressed = (database: Executor) => exists(database.select({ one: sql`1` }).from(attempts).where(and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), eq(attempts.phase, 'Waiting'), isNull(attempts.nextTryAt))))
+
+const toTake = (database: Executor, tenant: string, which: Which) => and(lettersOfThose(tenant, which), eq(deliveries.phase, 'Waiting'), isAddressed(database))
+
+/** How many letters there are to print, and take to the post or to the door. */
+export const countToTake = async (tenant: string, which: Which = {}): Promise<number> => {
   const database = await db()
-  // A letter whose address has not been looked up yet has nothing to be done with it.
-  const looked = and(eq(attempts.phase, 'Waiting'), isNull(attempts.nextTryAt))
-  const [failed, waiting] = await Promise.all([
+  return database.$count(deliveries, toTake(database, tenant, which))
+}
+
+/** How many more there will be, once it is known where each goes. */
+export const countBeingAddressed = async (tenant: string, which: Which = {}): Promise<number> => {
+  const database = await db()
+  return database.$count(deliveries, and(lettersOfThose(tenant, which), inArray(deliveries.phase, ['Waiting', 'Sending']), not(isAddressed(database))))
+}
+
+/** Those letters, as many as are printed at once: the same ones each time, until some of them are mailed. */
+export const lettersToTake = async (tenant: string, which: Which = {}): Promise<ToTake[]> => {
+  const database = await db()
+  const found = await database
+    .select({
+      ...LISTED,
+      mailingId: deliveries.mailingId,
+      hasFiles: sql<boolean>`coalesce((select ${mailings.files} from ${mailings} where ${mailings.tenant} = ${deliveries.tenant} and ${mailings.id} = ${deliveries.mailingId}), ${deliveries.files}) <> '[]'::jsonb`,
+    })
+    .from(deliveries)
+    .where(toTake(database, tenant, which))
+    .orderBy(asc(sql`coalesce(least(${deliveries.sendAt}, ${deliveries.readBy} - ${BY_POST_DAYS} * interval '1 day'), ${deliveries.createdAt})`), asc(deliveries.createdAt), asc(deliveries.recipientName), asc(deliveries.id))
+    .limit(MOST_AT_ONCE)
+  return found.sort(soonestFirst)
+}
+
+/** What waits for a person: letters to print and take, and what did not arrive. An email being tried again waits for nobody. */
+export const toDo = async (tenant: string): Promise<{ failed: Listed[]; toMail: ToTake[]; toHandOver: ToTake[] }> => {
+  await letGoOfOver({ tenant })
+  const [failed, toMail, toHandOver] = await Promise.all([
     // One with secrets in it was of use for some minutes, to somebody who has asked for another by now.
-    database.select(LISTED).from(deliveries).where(and(eq(deliveries.tenant, tenant), ofThisOne(), isNull(deliveries.mailingId), isNull(deliveries.digestId), eq(deliveries.phase, 'Failed'), or(eq(deliveries.censored, false), sql`${deliveries.method} <> 'Email'`))).orderBy(asc(deliveries.createdAt)).limit(100),
-    database
+    (await db())
       .select(LISTED)
       .from(deliveries)
-      .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id)))
-      .where(and(eq(deliveries.tenant, tenant), ofThisOne(), eq(deliveries.phase, 'Waiting'), looked))
+      .where(and(eq(deliveries.tenant, tenant), ofThisOne(), isNull(deliveries.mailingId), isNull(deliveries.digestId), eq(deliveries.phase, 'Failed'), or(eq(deliveries.censored, false), sql`${deliveries.method} <> 'Email'`)))
       .orderBy(asc(deliveries.createdAt))
-      .limit(200),
+      .limit(100),
+    lettersToTake(tenant, { how: 'mailed' }),
+    lettersToTake(tenant, { how: 'handed-over' }),
   ])
-  return { failed, toMail: waiting.filter(({ method }) => method !== 'InPerson'), toHandOver: waiting.filter(({ method }) => method === 'InPerson') }
+  return { failed, toMail, toHandOver }
 }
 
 /** Everything there is, the latest first, a page at a time. */
@@ -596,6 +717,9 @@ export const listedIn = async (tenant: string, digestId: string): Promise<Listed
  */
 const toldPhase = ({ category, phase }: Pick<Row, 'category' | 'phase'>): Phase | 'Handled' => (category === 'CanWait' ? 'Handled' : phase === 'Held' ? 'Waiting' : phase)
 
+/** Whether how it goes may be as whoever it is for would have it, and has not gone yet: its app is told how many have a letter, and not whose they are. */
+const isSomebodysChoice = ({ category, mailingId, phase }: Pick<Row, 'category' | 'mailingId' | 'phase'>): boolean => (category === 'Required' || mailingId !== null) && !['Sent', 'Delivered', 'Failed'].includes(phase)
+
 /** As the app that sent it has it: how far along it is, and never where it went. That a number follows it there is for whoever looks after deliveries: the post office tells anybody who has one the town. */
 export const asObject = ({ delivery, attempts: tried }: { delivery: Row | Delivery; attempts: Attempt[] }, apiVersion: string) => {
   const [latest] = tried
@@ -612,6 +736,7 @@ export const asObject = ({ delivery, attempts: tried }: { delivery: Row | Delive
       subject: delivery.subject,
       ...(delivery.category === 'AtOnce' ? {} : { category: delivery.category }),
       ...(delivery.readBy ? { readBy: delivery.readBy.toISOString() } : {}),
+      ...toldTime(delivery),
       ...(delivery.campaign ? { campaign: delivery.campaign } : {}),
       ...(delivery.tags.length > 0 ? { tags: delivery.tags } : {}),
       ...(delivery.expiresAt ? { expiresAt: delivery.expiresAt.toISOString() } : {}),
@@ -620,7 +745,7 @@ export const asObject = ({ delivery, attempts: tried }: { delivery: Row | Delive
     status: {
       phase,
       // News is asked for as an email. That somebody had it on paper after all is theirs to say.
-      method: seenTo ? 'Email' : delivery.method,
+      ...(seenTo ? { method: 'Email' as const } : isSomebodysChoice(delivery) ? {} : { method: delivery.method }),
       ...(delivery.reason && !seenTo ? { reason: delivery.reason } : {}),
       ...(delivery.mailingId ? { mailing: delivery.mailingId } : {}),
       ...(latest?.sentOn && !seenTo ? { sentOn: latest.sentOn } : {}),

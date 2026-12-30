@@ -11,7 +11,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     else process.env[name] = value
   }
   vi.resetModules()
-  const [api, incoming, handoff, deliveries, addressNow, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files, preview] = await Promise.all([
+  const [api, incoming, handoff, deliveries, addressNow, schema, database, keys, site, email, mailings, queue, opens, preferences, unsubscribe, settings, digests, together, gates, files, preview, scheduled] = await Promise.all([
     import('@fairgarden/delivery/lib/deliveries-api'),
     import('@fairgarden/delivery/lib/incoming'),
     import('@fairgarden/delivery/lib/handoff'),
@@ -33,6 +33,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     import('@fairgarden/delivery/lib/gates'),
     import('@fairgarden/delivery/lib/files'),
     import('@fairgarden/delivery/lib/preview'),
+    import('@fairgarden/delivery/lib/scheduled'),
   ])
   const siteOf = (tenant: string) => site.resolveSite(`host~${tenant}`, new Headers({ host: tenant }))!
   return {
@@ -49,6 +50,7 @@ export const fresh = async (told: Record<string, string | undefined> = {}) => {
     ...settings,
     ...together,
     ...preview,
+    ...scheduled,
     unsubscribe,
     gates,
     files,

@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
-import { db, type Executor } from './db.ts'
-import { FORGOTTEN, moveTo, ofAttempt, ofDelivery, ofThisOne, record, whole, type Attempt, type Delivery } from './deliveries.ts'
-import { asKept, groupKey, oftenOf, planFor, UNTOLD, type Choices, type Plan } from './often.ts'
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import { db, TO_CHANGE, type Executor } from './db.ts'
+import { FORGOTTEN, moveTo, ofAttempt, ofDelivery, ofThisOne, record, whereFree, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { asKept, groupKey, oftenOf, planFor, UNTOLD, type Choices, type Item, type Plan } from './often.ts'
 import { attempts, deliveries, mailings, people, preferences, type Choice } from './schema.ts'
 import { paperDigestsOf } from './settings.ts'
 
@@ -33,11 +33,15 @@ export const holdStillNow = async (tx: Executor, tenant: string, account: string
 
 const theirs = (tenant: string, account: string) => and(eq(preferences.tenant, tenant), eq(preferences.account, account))
 
-export const choicesIn = async (database: Executor, tenant: string, account: string): Promise<Kept> => {
-  const [kept] = await database.select().from(preferences).where(theirs(tenant, account))
+const asSaid = (kept: typeof preferences.$inferSelect | null | undefined): Kept => {
   if (!kept) return { ...UNTOLD, changedBy: null, changedAt: null, openedBy: null, openedAt: null }
   const { often, method, groups, tags, changedBy, changedAt, openedBy, openedAt } = kept
   return { often, method: method === 'Mail' ? 'Mail' : 'Email', groups, tags, changedBy, changedAt, openedBy, openedAt }
+}
+
+export const choicesIn = async (database: Executor, tenant: string, account: string): Promise<Kept> => {
+  const [kept] = await database.select().from(preferences).where(theirs(tenant, account))
+  return asSaid(kept)
 }
 
 export const choicesOf = async (tenant: string, account: string): Promise<Kept> => choicesIn(await db(), tenant, account)
@@ -94,6 +98,9 @@ const calledBefore = (tenant: string, account: string) => sql`coalesce(${deliver
   (select ${people.name} from ${people} where ${people.tenant} = ${tenant} and ${people.sub} = ${account}),
   (select before.recipient_name from ${deliveries} before where before.tenant = ${tenant} and before.account = ${account} and before.recipient_name is not null order by before.created_at desc limit 1))`
 
+/** What becomes of something for somebody. */
+const planned = (delivery: Omit<Item, 'provenUntil'> & Pick<Delivery, 'proofExpiresAt'>, choices: Choices, when: { now: Date; paper: boolean }): Plan => planFor({ ...delivery, provenUntil: delivery.proofExpiresAt }, choices, when)
+
 /** Do with something what was worked out for it. That it is held, and that it is nobody's to have, are written down in the same words. */
 export const goBy = async (tx: Executor, attempt: Attempt, delivery: Delivery, plan: Plan): Promise<void> => {
   const { tenant, account } = delivery
@@ -119,23 +126,42 @@ export const goBy = async (tx: Executor, attempt: Attempt, delivery: Delivery, p
   if (isNew) await record(tx, delivery, 'held')
 }
 
+/** Whether it went some other time, or another way: then somebody here said how, and it is up to nobody else. */
+const hasAnother = async (database: Executor, { tenant, id, deliveryId }: Attempt): Promise<boolean> =>
+  (await database.$count(attempts, and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, deliveryId), ne(attempts.id, id)))) > 0
+
 /**
  * Whether an email is left to how whoever it is for likes to hear from the
  * organization, and so does not go now. What goes at once is never asked about;
  * nor is what somebody here has had sent again, as they said how.
+ *
+ * What waits for its time is asked about twice. `early`, only whether it is to be
+ * on paper, as it will be then: that is there to print from now on. Whether they
+ * get it with their digest is asked once it is due, as no digest has it before.
  */
-export const isLeftToThem = async (attempt: Attempt, delivery: Delivery): Promise<boolean> => {
+export const isLeftToThem = async (attempt: Attempt, delivery: Delivery, { early = false } = {}): Promise<boolean> => {
   const { tenant, account, category } = delivery
   if (attempt.method !== 'Email' || !account || (category !== 'CanWait' && category !== 'Required')) return false
   return (await db()).transaction(async (tx) => {
     await holdStill(tx, tenant, account)
-    const [other] = await tx.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, delivery.id), ne(attempts.id, attempt.id))).limit(1)
-    if (other) return false
-    const plan = planFor(delivery, await choicesIn(tx, tenant, account), { now: new Date(), paper: await paperDigestsOf(tenant, tx) })
-    if (plan.go === 'now') return false
+    // Taken back since, given another time, or taken up by somebody else: what is worked out here is of no more use.
+    await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(delivery)).for(TO_CHANGE)
+    const [now] = await tx.select({ phase: attempts.phase, tries: attempts.tries }).from(attempts).where(ofAttempt(attempt)).for(TO_CHANGE)
+    if (now?.phase !== 'Sending' || now.tries !== attempt.tries) return true
+    if (await hasAnother(tx, attempt)) return false
+    const plan = planned(delivery, await choicesIn(tx, tenant, account), { now: early && delivery.sendAt ? delivery.sendAt : new Date(), paper: await paperDigestsOf(tenant, tx) })
+    if (plan.go === 'now' || (early && plan.go !== 'on-paper')) return false
     await goBy(tx, attempt, delivery, plan)
     return true
   })
+}
+
+/** Whether what waits for its time will be in a digest on paper, as they have it now: somebody with no email address is reached by that all the same. */
+export const isForPaper = async (attempt: Attempt, delivery: Delivery): Promise<boolean> => {
+  const { tenant, account, sendAt } = delivery
+  if (!account || !sendAt || (await hasAnother(await db(), attempt))) return false
+  const [choices, paper] = await Promise.all([choicesOf(tenant, account), paperDigestsOf(tenant)])
+  return paper && choices.method === 'Mail' && planned(delivery, choices, { now: sendAt, paper }).go === 'in-digest'
 }
 
 /** Whether news is something that whoever it is for would rather not have, as they say now. */
@@ -143,21 +169,71 @@ export const isUnwanted = async (delivery: Delivery): Promise<boolean> => {
   const { tenant, account, category } = delivery
   if (!account || category !== 'CanWait') return false
   const [choices, paper] = await Promise.all([choicesOf(tenant, account), paperDigestsOf(tenant)])
-  return planFor(delivery, choices, { now: new Date(), paper }).go === 'nowhere'
+  return planned(delivery, choices, { now: new Date(), paper }).go === 'nowhere'
 }
 
-/** What is held for somebody, and in no digest yet. */
-export const heldFor = async (tx: Executor, tenant: string, account: string): Promise<{ attempt: Attempt; delivery: Delivery }[]> => {
+/** What becomes of a mailing's emails that wait. */
+export interface Goes {
+  /** Each by itself, and at once. */
+  byItself: number
+  /** For somebody to print. */
+  onPaper: number
+  /** With whatever else there is for whoever it is for. */
+  inDigest: number
+  /** When the last of those digests is. */
+  until: Date | null
+}
+
+/** What becomes of a mailing's emails that wait for its time, were that now, by how each of those people likes to hear from the organization; and what became of any that wait for a digest since it came. How many alone: whose is which is theirs to say. */
+export const goesHow = async (database: Executor, tenant: string, mailingId: string): Promise<Goes> => {
+  const [now, paper] = [new Date(), await paperDigestsOf(tenant, database)]
+  const { category, fromName, tags, readBy, expiresAt, proofExpiresAt, censored, heldUntil, phase } = deliveries
+  const another = sql<boolean>`exists (select 1 from ${attempts} other where other.tenant = ${attempts.tenant} and other.delivery_id = ${attempts.deliveryId} and other.id <> ${attempts.id})`
+  const waiting = await database
+    .select({ item: { category, fromName, tags, inShort: mailings.inShort, readBy, expiresAt, proofExpiresAt, censored }, heldUntil, phase, another, kept: preferences })
+    .from(deliveries)
+    .innerJoin(mailings, and(eq(mailings.tenant, deliveries.tenant), eq(mailings.id, deliveries.mailingId)))
+    .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), eq(attempts.method, 'Email'), inArray(attempts.phase, ['Waiting', 'Sending', 'Held'])))
+    .leftJoin(preferences, and(eq(preferences.tenant, deliveries.tenant), eq(preferences.account, deliveries.account)))
+    .where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, mailingId), isNull(deliveries.digestId)))
+  const goes: Goes = { byItself: 0, onPaper: 0, inDigest: 0, until: null }
+  for (const each of waiting) {
+    const plan: Plan = each.phase === 'Held' && each.heldUntil ? { go: 'in-digest', at: each.heldUntil } : each.another ? { go: 'now' } : planned(each.item, asSaid(each.kept), { now, paper })
+    if (plan.go === 'now') goes.byItself += 1
+    else if (plan.go === 'on-paper') goes.onPaper += 1
+    else if (plan.go === 'in-digest') {
+      goes.inDigest += 1
+      if (!goes.until || plan.at > goes.until) goes.until = plan.at
+    }
+  }
+  return goes
+}
+
+/** What there is for somebody that has not gone yet, and is in no digest, the first that came first: held on to until what becomes of it is written down. */
+const thereFor = async (tx: Executor, tenant: string, account: string, phase: 'Held' | 'Waiting', which?: SQL): Promise<{ attempt: Attempt; delivery: Delivery }[]> => {
   const found = await tx
     .select({ attempt: attempts, delivery: deliveries, mailing: mailings })
     .from(deliveries)
-    .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), eq(attempts.phase, 'Held')))
+    .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), eq(attempts.phase, phase)))
     .leftJoin(mailings, and(eq(mailings.tenant, deliveries.tenant), eq(mailings.id, deliveries.mailingId)))
-    .where(and(eq(deliveries.tenant, tenant), eq(deliveries.account, account), eq(deliveries.phase, 'Held'), isNull(deliveries.digestId)))
-    .orderBy(deliveries.createdAt, deliveries.id)
-    .for('update', { of: [deliveries, attempts] })
-  return found.map(({ attempt, delivery, mailing }) => ({ attempt, delivery: whole(delivery, mailing) }))
+    .where(and(eq(deliveries.tenant, tenant), eq(deliveries.account, account), eq(deliveries.phase, phase), isNull(deliveries.digestId), which))
+    .orderBy(deliveries.id)
+    .for(TO_CHANGE, { of: [deliveries, attempts] })
+  return found.map(({ attempt, delivery, mailing }) => ({ attempt, delivery: whole(delivery, mailing) })).sort((one, other) => one.delivery.createdAt.getTime() - other.delivery.createdAt.getTime())
 }
+
+/** What is held for somebody, and in no digest yet. */
+export const heldFor = (tx: Executor, tenant: string, account: string) => thereFor(tx, tenant, account, 'Held')
+
+/** What waits for its time, as an email. Not what somebody here has had go that way: they said how. */
+const earlyFor = (tx: Executor, tenant: string, account: string) =>
+  thereFor(
+    tx,
+    tenant,
+    account,
+    'Waiting',
+    sql`${deliveries.sendAt} > now() and ${attempts.method} = 'Email' and not exists (select 1 from ${attempts} other where other.tenant = ${deliveries.tenant} and other.delivery_id = ${deliveries.id} and other.id <> ${attempts.id})`
+  )
 
 const isHeld = (tenant: string) => and(eq(deliveries.tenant, tenant), eq(deliveries.phase, 'Held'), isNull(deliveries.digestId), ofThisOne())
 
@@ -166,7 +242,8 @@ export const countHeld = async (tenant: string): Promise<number> => (await db())
 
 /** Have all of that be due, whatever day it is: for whoever works on this, who would see no digest before Monday. */
 export const hasten = async (tenant: string): Promise<void> => {
-  await (await db()).update(deliveries).set({ heldUntil: sql`now()` }).where(isHeld(tenant))
+  const database = await db()
+  await database.update(deliveries).set({ heldUntil: sql`now()` }).where(whereFree(database, isHeld(tenant)))
 }
 
 /** Write down how somebody likes to hear from the organization, and have what is held for them go by it. `by` is whoever writes it: themselves, or somebody who asked them. */
@@ -180,12 +257,17 @@ export const saveChoices = async (tenant: string, account: string, by: string, w
 
     const [now, paper] = [new Date(), await paperDigestsOf(tenant, tx)]
     for (const { attempt, delivery } of await heldFor(tx, tenant, account)) {
-      const plan = planFor(delivery, choices, { now, paper })
+      const plan = planned(delivery, choices, { now, paper })
       // It is due, and goes with the next that is written.
       if (plan.go === 'in-digest' && delivery.heldUntil && delivery.heldUntil <= now) continue
       // As it comes, from now on: what has come so far is one email, and not one each.
       if (plan.go === 'now' && oftenOf(choices, delivery) === 'AsItComes') await tx.update(deliveries).set({ heldUntil: now }).where(ofDelivery(delivery))
       else await goBy(tx, attempt, delivery, plan)
+    }
+    // On paper from now on, and there is to be time to print and mail what still waits. Anything else is asked once that is due.
+    for (const { attempt, delivery } of await earlyFor(tx, tenant, account)) {
+      const plan = planned(delivery, choices, { now: delivery.sendAt!, paper })
+      if (plan.go === 'on-paper') await goBy(tx, attempt, delivery, plan)
     }
   })
 }

@@ -39,6 +39,23 @@ whatever is in a database is encrypted with one `FG_DELIVERY_SECRET`, kept for o
 | `replays` | Tokens that were used: each is good once |
 | `policy_decisions` | Who was let do what |
 
+## Two at once
+
+The queue, an app, and somebody on a page can all be at the same mailing. So that none of
+them waits for another who waits for it, everything here takes hold of rows in one order,
+and as `TO_CHANGE` in `lib/db.ts` says:
+
+1. Somebody's turn, as their choices are read or saved
+2. The mailing
+3. The digest
+4. The deliveries, by their ID
+5. The attempts of each
+
+It is `for no key update`, and never `for update` where another table points to the row.
+Postgres takes hold of the mailing for each delivery that is written, and would wait. What
+goes through many that have nothing to do with each other leaves out whatever somebody else
+is at, and comes to it the next time.
+
 ## What an email says
 
 The HTML and the plain text are both kept in Postgres, so that something taken to be

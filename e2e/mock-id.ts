@@ -11,7 +11,8 @@ import Provider from 'oidc-provider'
  * any login, any password) that knows this service as a client, and says where
  * people get their mail. Whatever login is typed is the account and its email
  * address. The name is what comes before the `-`: `ana` is an officer, and
- * everybody else a member with nothing to do here, but `guest`, who is none.
+ * everybody else a member with nothing to do here, but `guest`, who is none. It
+ * cannot be reached by whoever signs in for a page with `away` in its query.
  *
  * And an app, under `/members`, that has things sent and is given what people
  * answer. `POST /test/send?by=id|members` signs a Delivery as either would, or
@@ -69,6 +70,12 @@ const provider = new Provider(ISSUER, {
       },
     }
   },
+})
+// That it cannot be reached, for one test and none of those beside it: by the page somebody signs in for, which their `state` has.
+provider.use(async (ctx, next) => {
+  await next()
+  const { state = '' } = (ctx.oidc?.params ?? {}) as { state?: string }
+  if (ctx.path === '/request' && Buffer.from(state.split('.')[1] ?? '', 'base64url').toString().includes('away')) Object.assign(ctx, { status: 503, body: {} })
 })
 provider.on('server_error', (_ctx, error) => console.error('[mock-id]', error))
 

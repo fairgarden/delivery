@@ -6,30 +6,36 @@ import { Button } from '@fairgarden/design/actions/button'
 import { Link as TextLink } from '@fairgarden/design/actions/link'
 import { ActivityFeed, ActivityItem } from '@fairgarden/design/content/activity'
 import { Alert } from '@fairgarden/design/feedback/alert'
-import { Field, FieldDescription, FieldLabel } from '@fairgarden/design/forms/field'
-import { Input } from '@fairgarden/design/forms/input'
+import { Badge } from '@fairgarden/design/feedback/badge'
 import { RecordHeaderFact } from '@fairgarden/design/page/record-header'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { isPreview } from '@fairgarden/delivery/lib/config'
 import { canGoAgain, canPrint, canTakeBack, couldGoAgain, findDelivery, isPaper, isUpToThem, listedIn, mayHaveGone, wasRead, type Attempt, type Delivery, type Event } from '@fairgarden/delivery/lib/deliveries'
-import { href, type Place } from '@fairgarden/delivery/lib/href'
+import { href, signInHref, type Place } from '@fairgarden/delivery/lib/href'
 import { answersTo } from '@fairgarden/delivery/lib/incoming'
 import { Link } from '@fairgarden/delivery/lib/link'
+import { latestDay } from '@fairgarden/delivery/lib/noted'
+import { mayGoWithDigest } from '@fairgarden/delivery/lib/often'
 import { namesOf } from '@fairgarden/delivery/lib/people'
 import type { Method } from '@fairgarden/delivery/lib/schema'
 import { linesOf, returnToOf, type ReturnTo } from '@fairgarden/delivery/lib/settings'
+import { isDueToday, isEarly, mailBy, zoneOf } from '@fairgarden/delivery/lib/send-at'
 import { letterPolicy } from '@fairgarden/delivery/lib/shown'
 import { appNames } from '@fairgarden/delivery/lib/ui/app-names'
+import { AskFirst } from '@fairgarden/delivery/lib/ui/AskFirst'
 import { Letter } from '@fairgarden/delivery/lib/ui/Letter'
 import { DeliveryRows, MailRows } from '@fairgarden/delivery/lib/ui/Lists'
+import { Opens } from '@fairgarden/delivery/lib/ui/Opens'
 import { Note, Page, Section, Stack } from '@fairgarden/delivery/lib/ui/Page'
 import { Address, Step, Steps } from '@fairgarden/delivery/lib/ui/Steps'
-import { Today } from '@fairgarden/delivery/lib/ui/Today'
+import { GoesOut } from '@fairgarden/delivery/lib/ui/Timed'
 import { METHOD, PhaseBadge, reasonIn } from '@fairgarden/delivery/lib/ui/Ways'
 import { TogetherFacts } from '@fairgarden/delivery/lib/ui/TogetherFacts'
+import type { Again } from '@fairgarden/delivery/lib/ui/Unsent'
 import { overseerOf, type PageProps } from '@fairgarden/delivery/lib/viewer'
 import { LocaleDeliveries } from './_locales'
-import { again, markCameBack, markMailed, markReceived, setAside } from './actions'
+import { again, markCameBack, markMailed, markReceived, sendNow, setAside } from './actions'
+import { NotedForm } from './NotedForm'
 
 type Props = PageProps & { params: Promise<{ tenant: string; locale: string; prefs: string; flags: string; delivery: string }>; searchParams: Promise<{ said?: string }> }
 
@@ -44,14 +50,16 @@ const SAID: Record<string, { status: 'success' | 'warning'; title: ReactNode; no
   delivered: { status: 'success', title: <LocaleDeliveries.SaidDelivered /> },
   'came-back': { status: 'success', title: <LocaleDeliveries.SaidCameBack /> },
   again: { status: 'success', title: <LocaleDeliveries.SaidAgain /> },
+  now: { status: 'success', title: <LocaleDeliveries.SaidNow /> },
+  'now-or-digest': { status: 'success', title: <Locale.SaidNowOrDigest />, note: <Locale.SaidNowOrDigestNote /> },
+  'a-letter': { status: 'success', title: <LocaleDeliveries.SaidALetter />, note: <LocaleDeliveries.SaidALetterNote /> },
+  waits: { status: 'success', title: <LocaleDeliveries.SaidWaits /> },
   cancelled: { status: 'success', title: <LocaleDeliveries.SaidCancelled /> },
   'moved-on': { status: 'warning', title: <LocaleDeliveries.SaidMovedOn />, note: <LocaleDeliveries.SaidMovedOnNote /> },
-  'bad-date': { status: 'warning', title: <LocaleDeliveries.SaidBadDate />, note: <LocaleDeliveries.SaidBadDateNote /> },
   'not-now': { status: 'warning', title: <LocaleDeliveries.SaidNotNow />, note: <LocaleDeliveries.SaidNotNowNote /> },
   'no-address': { status: 'warning', title: <LocaleDeliveries.SaidNoAddress />, note: <LocaleDeliveries.SaidNoAddressNote /> },
   'not-allowed': { status: 'warning', title: <LocaleDeliveries.SaidNotAllowed />, note: <LocaleDeliveries.SaidNotAllowedNote /> },
   'opened-before': { status: 'warning', title: <LocaleDeliveries.SaidOpenedBefore />, note: <LocaleDeliveries.SaidOpenedBeforeNote /> },
-  'bad-number': { status: 'warning', title: <LocaleDeliveries.SaidBadNumber />, note: <LocaleDeliveries.SaidBadNumberNote /> },
 }
 
 interface Shown {
@@ -60,30 +68,8 @@ interface Shown {
   attempt: Attempt
 }
 
-/** A page of its own to print, by the browser alone: opening it is written down, so nothing fetches it ahead. */
-const Opens = ({ place, to, solid = false, children }: { place: Place; to: string; solid?: boolean; children: ReactNode }) => (
-  <Button variant={solid ? 'solid' : undefined} render={<a href={href(to, place)} target="_blank" rel="noreferrer" />} nativeButton={false}>
-    {children}
-  </Button>
-)
-
-/** Today, unless that is most likely not it. */
-const On = ({ label, before = false }: { label: ReactNode; before?: boolean }) => (
-  <Field name="on">
-    <FieldLabel>{label}</FieldLabel>
-    {before ? <Input type="date" required chars={12} autoComplete="off" /> : <Today />}
-  </Field>
-)
-
-const Who = ({ note, name }: { note?: ReactNode; name?: string | null }) => (
-  <Field name="who">
-    <FieldLabel marker={<Locale.Optional />}>
-      <LocaleDeliveries.ReceivedBy />
-    </FieldLabel>
-    <Input maxLength={200} autoComplete="off" defaultValue={name ?? undefined} />
-    {note ? <FieldDescription>{note}</FieldDescription> : null}
-  </Field>
-)
+/** Its page, to load again or to come back to, for a form on it that got no answer. */
+const againAt = (place: Place, { id }: Pick<Delivery, 'id'>): Again => ({ page: href(`/deliveries/${id}`, place), signIn: signInHref(place, `/deliveries/${id}`) })
 
 /** The letter and what goes with it. */
 function Printing({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
@@ -118,48 +104,53 @@ const Files = ({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) => (
   </ul>
 )
 
-/** Saying that it is on its way. */
+/** Saying that it is on its way: `before`, where that was most likely not today. */
 const Mailed = ({ place, delivery, attempt, before }: Shown & { before?: boolean }) => {
   const certified = attempt.method === 'CertifiedMail'
-  return (
-    <form action={markMailed.bind(null, place, delivery.id, certified)}>
-      <Stack>
-        <On label={<LocaleDeliveries.MailedOn />} before={before} />
-        {certified ? (
-          <Field name="number">
-            <FieldLabel>
-              <LocaleDeliveries.CertifiedNumber />
-            </FieldLabel>
-            <Input required inputMode="numeric" pattern="[\d \-]{20,30}" chars={28} autoComplete="off" />
-            <FieldDescription>
-              <LocaleDeliveries.CertifiedNumberNote />
-            </FieldDescription>
-          </Field>
-        ) : null}
-        <Stack row>
-          <Button type="submit" variant="solid">
-            <LocaleDeliveries.MarkMailed />
-          </Button>
-        </Stack>
-      </Stack>
-    </form>
-  )
+  return <NotedForm save={markMailed.bind(null, place, delivery.id, certified)} again={againAt(place, delivery)} latest={latestDay()} day={<LocaleDeliveries.MailedOn />} isEarlier={before} certified={certified} button={<LocaleDeliveries.MarkMailed />} />
 }
 
 /** Saying that it was put in their hands. */
 const Given = ({ place, delivery, before }: Shown & { before?: boolean }) => (
-  <form action={markReceived.bind(null, place, delivery.id)}>
-    <Stack>
-      <On label={<LocaleDeliveries.GivenOn />} before={before} />
-      <Who name={delivery.recipientName} />
-      <Stack row>
-        <Button type="submit" variant="solid">
-          <LocaleDeliveries.MarkDelivered />
-        </Button>
-      </Stack>
-    </Stack>
-  </form>
+  <NotedForm save={markReceived.bind(null, place, delivery.id)} again={againAt(place, delivery)} latest={latestDay()} day={<LocaleDeliveries.GivenOn />} isEarlier={before} who={{ name: delivery.recipientName }} button={<LocaleDeliveries.MarkDelivered />} />
 )
+
+/** An email whose time has not come: when that is. One of many goes with the others, or not at all: on its own, it can go now. */
+const Waits = ({ place, delivery }: { place: Place; delivery: Delivery & { sendAt: Date } }) => (
+  <Section title={<GoesOut sendAt={delivery.sendAt} timeZone={delivery.timeZone} />}>
+    <p>
+      {mayGoWithDigest(delivery) ? <LocaleDeliveries.GoesByItselfOrDigest /> : <LocaleDeliveries.GoesByItself />}
+    </p>
+    <Stack row>
+      {delivery.mailingId ? null : (
+        <form action={sendNow.bind(null, place, delivery.id)}>
+          <AskFirst title={<Locale.SendNowAsk />} about={mayGoWithDigest(delivery) ? <Locale.SendNowOrDigest /> : <LocaleDeliveries.SendNowAbout />} yes={<Locale.SendNow />} doing={<Locale.Sending />} no={<Locale.KeepWaiting />}>
+            <Locale.SendNow />
+          </AskFirst>
+        </form>
+      )}
+      <form action={setAside.bind(null, place, delivery.id)}>
+        <AskFirst title={<Locale.StopAsk />} about={<LocaleDeliveries.StopAbout />} yes={<Locale.StopYes />} doing={<Locale.Stopping />} no={<Locale.KeepIt />} destructive>
+          <Locale.Stop />
+        </AskFirst>
+      </form>
+    </Stack>
+  </Section>
+)
+
+/** Its app, or somebody here, had it not go after all: what that is for whoever has it in their hands. */
+function TakenBack({ method, printed }: { method: Method; printed: boolean }) {
+  const onPaper = printed && isPaper(method)
+  return (
+    <Alert
+      status="warning"
+      statusLabel={<Locale.StatusWarning />}
+      title={!onPaper ? <LocaleDeliveries.TakenBack /> : method === 'InPerson' ? <LocaleDeliveries.TakenBackPrintedInPerson /> : <LocaleDeliveries.TakenBackPrinted />}
+    >
+      {onPaper ? <LocaleDeliveries.TakenBackPrintedNote /> : <LocaleDeliveries.TakenBackNote />}
+    </Alert>
+  )
+}
 
 /** It is of no more use, and nobody had written down that it went: which it may have, before that. */
 const WentBefore = (shown: Shown) => {
@@ -259,17 +250,7 @@ function OnItsWay({ place, delivery, attempt }: Shown) {
         </p>
       ) : null}
       {method === 'CertifiedMail' ? (
-        <form action={markReceived.bind(null, place, delivery.id)}>
-          <Stack>
-            <On label={<LocaleDeliveries.ReceivedOn />} />
-            <Who note={<LocaleDeliveries.ReceivedByNote />} />
-            <Stack row>
-              <Button type="submit" variant="solid">
-                <LocaleDeliveries.MarkDelivered />
-              </Button>
-            </Stack>
-          </Stack>
-        </form>
+        <NotedForm save={markReceived.bind(null, place, delivery.id)} again={againAt(place, delivery)} latest={latestDay()} day={<LocaleDeliveries.ReceivedOn />} who={{ note: <LocaleDeliveries.ReceivedByNote /> }} button={<LocaleDeliveries.MarkDelivered />} />
       ) : null}
       <form action={markCameBack.bind(null, place, delivery.id)}>
         <Button type="submit">
@@ -288,12 +269,12 @@ const WAYS: readonly { method: Method; words: ReactNode }[] = [
 ]
 
 /** How else it can reach them, or that way again: a button for each, which needs no JavaScript. */
-function AnotherWay({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
+function AnotherWay({ place, delivery, early }: Pick<Shown, 'place' | 'delivery'> & { /** What keeps it from going at all is over this already. */ early: boolean }) {
   const failed = delivery.phase === 'Failed'
   return (
     <Section title={failed ? <LocaleDeliveries.AnotherWayFailed /> : <LocaleDeliveries.AnotherWay />}>
       {canGoAgain(delivery) ? (
-        <form action={again.bind(null, place, delivery.id)}>
+        <form action={again.bind(null, place, delivery.id, isEarly(delivery))}>
           <Stack row>
             {WAYS.filter(({ method }) => failed || method !== delivery.method).map(({ method, words }) => (
               <Button key={method} type="submit" name="method" value={method}>
@@ -311,28 +292,30 @@ function AnotherWay({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
           <LocaleDeliveries.AnotherWayOver />
         </p>
       ) : null}
-      <form action={setAside.bind(null, place, delivery.id)}>
-        <Stack tight>
-          <Stack row>
-            <Button type="submit">
-              <LocaleDeliveries.NothingMore />
-            </Button>
+      {early ? null : (
+        <form action={setAside.bind(null, place, delivery.id)}>
+          <Stack tight>
+            <Stack row>
+              <Button type="submit">
+                <LocaleDeliveries.NothingMore />
+              </Button>
+            </Stack>
+            <Note>
+              <LocaleDeliveries.NothingMoreNote />
+            </Note>
           </Stack>
-          <Note>
-            <LocaleDeliveries.NothingMoreNote />
-          </Note>
-        </Stack>
-      </form>
+        </form>
+      )}
     </Section>
   )
 }
 
-/** News, which goes as often as they like or not at all: which it is of those is on their own page, and opening that is written down. */
+/** News, which goes as often as they like or not at all, and what goes with that: which it is of those is on their own page, and opening that is written down. */
 async function UpToThem({ place, delivery }: Pick<Shown, 'place' | 'delivery'>) {
   const digest = delivery.digestId ? await findDelivery(delivery.tenant, delivery.digestId) : undefined
   return (
     <Section title={<LocaleDeliveries.UpToThem />}>
-      <p>{digest ? <LocaleDeliveries.InTheirDigest /> : <LocaleDeliveries.UpToThemNote />}</p>
+      <p>{digest ? <LocaleDeliveries.InTheirDigest /> : delivery.category === 'Required' ? <LocaleDeliveries.UpToThemRequired /> : <LocaleDeliveries.UpToThemNote />}</p>
       <Stack row>
         {digest ? (
           <Button render={<Link href={`/deliveries/${digest.delivery.id}`} />} nativeButton={false}>
@@ -389,13 +372,19 @@ const said = ({ act, method, by }: Event, app: string, methodWords: string): Rea
       return <LocaleDeliveries.ActOnPaper />
     case 'by_itself':
       return <LocaleDeliveries.ActByItself />
+    case 'another_time':
+      return <LocaleDeliveries.ActAnotherTime app={app} />
+    case 'at_once':
+      return <LocaleDeliveries.ActAtOnceBy />
+    case 'taken_back':
+      return by ? <LocaleDeliveries.ActTakenBackBy /> : <LocaleDeliveries.ActTakenBack app={app} />
   }
 }
 
 /** One thing an app had for somebody: what is to be done with it, what it says, and what was done. */
 export default async function DeliveryPage({ params, searchParams }: Props) {
   const { delivery: id } = await params
-  const { site, place, sub } = await overseerOf(params, `/deliveries/${encodeURIComponent(id)}`)
+  const { site, place, sub } = await overseerOf(params, `/deliveries/${encodeURIComponent(id)}`, searchParams)
   const found = await findDelivery(site.tenant, id)
   if (!found) notFound()
   const { delivery, attempts, events } = found
@@ -422,7 +411,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     InPerson: await Locale.MethodInPerson.text(),
   }
   const app = apps.get(delivery.service) ?? delivery.service
-  const notice = did && Object.hasOwn(SAID, did) ? SAID[did] : undefined
+  const notice = did && Object.hasOwn(SAID, did) ? SAID[did === 'now' && mayGoWithDigest(delivery) ? 'now-or-digest' : did] : undefined
   const { phase, reason } = delivery
   const waiting = phase === 'Waiting'
   const upToThem = isUpToThem(delivery)
@@ -430,6 +419,13 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   const looking = waiting && attempt.nextTryAt !== null
   const shown = { place, delivery, attempt }
   const opened = attempts.find(({ openedAt }) => openedAt)?.openedAt
+  const { sendAt } = delivery
+  // Whose time its app gave, for every time on the page.
+  const timeZone = zoneOf(delivery)
+  const early = waiting && attempt.method === 'Email' && sendAt && isEarly({ sendAt }) ? { ...delivery, sendAt } : undefined
+  const mailDay = waiting && !looking && isPaper(attempt.method) && attempt.method !== 'InPerson' ? mailBy(delivery) : undefined
+  const printed = events.some(({ act }) => act === 'printed')
+  const isBack = reason === 'TakenBack'
 
   return (
     <Page
@@ -446,13 +442,32 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
           <RecordHeaderFact label={<LocaleDeliveries.FactFrom />}>{delivery.fromName ? <LocaleDeliveries.FromIn name={delivery.fromName} app={app} /> : app}</RecordHeaderFact>
           <RecordHeaderFact label={<LocaleDeliveries.FactAsked />}>
             <time dateTime={delivery.createdAt.toISOString()}>
-              <LocaleDeliveries.DateTime at={delivery.createdAt} />
+              <LocaleDeliveries.DateTime at={{ value: delivery.createdAt, timeZone }} />
             </time>
           </RecordHeaderFact>
+          {sendAt && !early ? (
+            <RecordHeaderFact label={<LocaleDeliveries.FactSetFor />}>
+              <time dateTime={sendAt.toISOString()}>
+                <LocaleDeliveries.DateTime at={{ value: sendAt, timeZone }} />
+              </time>
+            </RecordHeaderFact>
+          ) : null}
+          {mailDay ? (
+            <RecordHeaderFact label={<LocaleDeliveries.FactMailBy />}>
+              <time dateTime={mailDay}>
+                <LocaleDeliveries.Weekday day={new Date(mailDay)} />
+              </time>{' '}
+              {isDueToday(mailDay, { timeZone }) ? (
+                <Badge status="warning">
+                  <Locale.MailToday />
+                </Badge>
+              ) : null}
+            </RecordHeaderFact>
+          ) : null}
           {opened ? (
             <RecordHeaderFact label={<LocaleDeliveries.FactOpened />}>
               <time dateTime={opened.toISOString()}>
-                <LocaleDeliveries.DateTime at={opened} />
+                <LocaleDeliveries.DateTime at={{ value: opened, timeZone }} />
               </time>
             </RecordHeaderFact>
           ) : null}
@@ -470,18 +485,18 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
           {notice.note}
         </Alert>
       ) : null}
-      {reason && !upToThem ? (
+      {isBack ? <TakenBack method={attempt.method} printed={printed} /> : null}
+      {reason && !isBack && !upToThem ? (
         <Alert status={phase === 'Failed' ? 'danger' : 'warning'} statusLabel={phase === 'Failed' ? <Locale.StatusError /> : <Locale.StatusWarning />} title={phase === 'Failed' ? <Locale.PhaseFailed /> : undefined}>
           {reasonIn(reason, delivery.method)} {reason === 'Bounced' && events.some(({ act }) => act === 'delivered') ? <LocaleDeliveries.CameBackLate /> : null}
         </Alert>
       ) : null}
 
-      {waiting ? (
+      {early ? <Waits place={place} delivery={early} /> : null}
+      {waiting && !early ? (
         <Section title={<LocaleDeliveries.WhatToDo />}>
           {looking || !isPaper(attempt.method) ? (
-            <p>
-              <LocaleDeliveries.TryingAgain />
-            </p>
+            <p>{isPaper(attempt.method) ? <LocaleDeliveries.LookingUp /> : <LocaleDeliveries.TryingAgain />}</p>
           ) : attempt.method === 'InPerson' ? (
             <Bringing {...shown} />
           ) : (
@@ -489,14 +504,14 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
           )}
         </Section>
       ) : null}
-      {phase === 'Failed' && mayHaveGone(delivery) ? <WentBefore {...shown} /> : null}
+      {(phase === 'Failed' || (isBack && printed)) && mayHaveGone(delivery, attempt) ? <WentBefore {...shown} /> : null}
       {upToThem ? <UpToThem place={place} delivery={delivery} /> : null}
       {phase === 'Sent' && !upToThem ? (
         <Section title={<LocaleDeliveries.OnItsWay />}>
           <OnItsWay {...shown} />
         </Section>
       ) : null}
-      {(phase === 'Failed' && !upToThem) || waiting ? <AnotherWay place={place} delivery={delivery} /> : null}
+      {(phase === 'Failed' && !upToThem) || waiting ? <AnotherWay place={place} delivery={delivery} early={early !== undefined} /> : null}
 
       {answers.length > 0 ? (
         <Section title={<LocaleDeliveries.Answers />}>
@@ -538,7 +553,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
                 actor={by ? <bdi>{names.get(by) ?? somebody}</bdi> : undefined}
                 time={
                   <time dateTime={doneAt.toISOString()}>
-                    <LocaleDeliveries.DateTime at={doneAt} />
+                    <LocaleDeliveries.DateTime at={{ value: doneAt, timeZone }} />
                   </time>
                 }
                 detail={

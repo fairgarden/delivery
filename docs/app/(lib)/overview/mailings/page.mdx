@@ -44,6 +44,76 @@ It is the app's. The app says who each time, by their accounts, each with
 address. Nothing here keeps a list for the next time. News can go to every member each
 time: whoever would rather not have it is left out here.
 
+## At a time
+
+With [`sendAt`](/overview/sending#at-a-time) the emails wait until then, and the letters
+do not. So whoever looks after deliveries has time to print and mail them: the notice of
+a meeting can go by both, and reach everybody at about the same time.
+
+```json
+{
+  "category": "Required",
+  "readBy": "2027-01-12T18:30:00-05:00",
+  "sendAt": "2026-12-30T09:00:00-05:00",
+  "timeZone": "America/New_York",
+  "digest": { "summary": "The membership meets on January 12.", "url": "https://meetings.11th.garden/january" }
+}
+```
+
+1. Everybody is looked up at once. Whoever is to have it on paper has a letter to print
+   from then on, and [to mail](/overview/paper#mail-it-by) by the day of `sendAt` at the
+   latest.
+2. Somebody who asks for paper before `sendAt` has a letter too, there and then. So does
+   anybody whose email is turned into one on the page of the mailing.
+3. At `sendAt` it is looked at again who still waits, and they are sent an email. What is
+   `Required` goes in a digest where one is in time. No digest has it before `sendAt`.
+
+Nobody has both: a letter that is printed or mailed is in place of the email.
+
+### How many letters there are
+
+`GET /mailings/{name}` has them in `status.letters`: how many are still to be mailed, and
+how many are.
+
+```json
+{ "status": { "total": 48, "waiting": 47, "sent": 1, "letters": { "toMail": 3, "mailed": 1 } } }
+```
+
+It says how many, and not whose they are: how somebody likes to hear from the
+organization is theirs to say. So the `status` of each one's delivery has no `method`
+until it has gone.
+
+### Another time, or not at all
+
+While it waits, `PATCH /mailings/{name}` gives it another time, and nothing else:
+
+```json
+{
+  "metadata": { "name": "9d2e…" },
+  "spec": { "sendAt": "2027-01-02T09:00:00-05:00" }
+}
+```
+
+`metadata.name` is the mailing in the address, as the body is all that is signed. The
+letters stay as they are. It is a 409 once nothing waits for its time any more, and a
+422 where it cannot go then: too far ahead, too late for its `readBy` or `expiresAt`, or
+later than [the proofs](/overview/sending#showing-that-you-write-to-them) are good for.
+
+`DELETE /mailings/{name}` takes back what has not gone: the emails that wait, and the
+letters that nobody has mailed. The answer says how many that was, and how many had gone:
+
+```json
+{ "status": { "total": 48, "sent": 1, "cancelled": 47, "letters": { "toMail": 0, "mailed": 1 }, "takenBack": 47, "gone": 1 } }
+```
+
+If `letters.mailed` is not 0, somebody has it in the mail: tell them otherwise in another.
+The mailing is still there to be asked about, and taking it back twice does no more than
+once. One without a `sendAt` can be taken back as well, for as long as it is going out.
+News cannot: how many have it already says who gets it as it comes.
+
+A letter that somebody had printed says *Taken back. Don't mail it.* on its page, and *To
+do* has it under *Don't mail these* until somebody says that they are put away.
+
 ## What is each person's own
 
 `{{firstName}}` is that person's value by that name, in the subject, the HTML, the
@@ -108,4 +178,12 @@ of the app's own, take whoever has `Bounced` or `Complained` off it: a provider 
 whoever keeps writing to them.
 
 _Mailings_ shows the same to whoever looks after deliveries. They can stop one that
-is still going out, and mail it to whom it did not reach.
+is still going out, and mail it to whom it did not reach. One that waits for its time says
+when that is, and how many letters there are.
+
+- *Send It Now* sends the emails, or has them wait for each person's digest, where they
+  would at their time. It says how many of each there are, and until when those wait. If
+  the time has come meanwhile, it changes nothing, and says so. Of one email alone it
+  says only that it goes at once or with their digest, as more would tell how that person
+  likes to hear from the organization.
+- *Stop* takes back all that has not gone.

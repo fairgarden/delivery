@@ -42,10 +42,22 @@ export interface Messages {
   StreetNote: Message<Record<never, never>>
   /**
    * ```ftl
+   * street-missing = Enter the street.
+   * ```
+   */
+  StreetMissing: Message<Record<never, never>>
+  /**
+   * ```ftl
    * city = City
    * ```
    */
   City: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * city-missing = Enter the city.
+   * ```
+   */
+  CityMissing: Message<Record<never, never>>
   /**
    * ```ftl
    * state = State
@@ -54,10 +66,22 @@ export interface Messages {
   State: Message<Record<never, never>>
   /**
    * ```ftl
+   * state-missing = Enter the state.
+   * ```
+   */
+  StateMissing: Message<Record<never, never>>
+  /**
+   * ```ftl
    * zip = ZIP Code
    * ```
    */
   Zip: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * zip-missing = Enter the ZIP Code.
+   * ```
+   */
+  ZipMissing: Message<Record<never, never>>
   /**
    * ```ftl
    * country = Country

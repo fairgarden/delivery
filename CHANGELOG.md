@@ -2,6 +2,20 @@
 
 ## 0.1.0-alpha.2
 
+- An app can say when something is to go, in `sendAt`, up to 40 days ahead. Its emails wait for that, and whoever is to have it on paper has a letter to print and mail right away. The mailing says when it goes, and how many letters there are to print, and how many are mailed ([#5](https://github.com/fairgarden/delivery/pull/5))
+- While it waits, its app can give it another time (`PATCH`), or take back what has not gone (`DELETE`), and whoever looks after deliveries can send it at once, stop it, or have somebody's as a letter instead ([#5](https://github.com/fairgarden/delivery/pull/5))
+- *To do* says by which day to mail each letter, with the soonest first, and prints all of them at once, 200 at a time, each on pages of its own. Where some are still being addressed, it says how many, and prints the rest. Letters that were printed and then taken back are listed until they are put away ([#5](https://github.com/fairgarden/delivery/pull/5))
+- There is no sign-in page here any more. Whoever is not signed in and opens a page goes to the id service at once, and comes back to that page. Only where that did not work is there a page here, which says what happened and has a button to try again. Several tabs can sign in at the same time. Signing out ends at the id service ([#5](https://github.com/fairgarden/delivery/pull/5))
+- What somebody types, picks, or presses before a page's scripts are there, as on a slow phone, stays. Over a return address that was kept, a new street went back to the old one, and was saved with the new city. A choice of how often to hear from the organization went back to the one before ([#5](https://github.com/fairgarden/delivery/pull/5))
+- What did not get through, or was sent once somebody was signed out, says so on the form, and all that was filled in is there: a return address, how somebody hears from the organization, and on which day a letter was mailed, by which number, and who took it. Signing in again is in a new tab ([#5](https://github.com/fairgarden/delivery/pull/5))
+- Where a return address will not do, each box that is still empty says so, and all that was typed is there, also without JavaScript. Nothing can be changed in it, or in how somebody hears from the organization, while it is being saved ([#5](https://github.com/fairgarden/delivery/pull/5))
+- A Certified Mail number of too few digits, or a day that a letter cannot have been mailed or received on, says so by its box, and all that was typed stays, also without JavaScript. A day to come cannot be picked ([#5](https://github.com/fairgarden/delivery/pull/5))
+- An app is not told in `status.method` that something waits as a letter, where it is `Required` or one of a mailing: how somebody likes to hear from the organization is theirs to say. It is there once that has gone ([#5](https://github.com/fairgarden/delivery/pull/5))
+- Fixed: what every member has to know could wait in a digest on paper for ever, once its app's signature had run out. It goes in one only where the signature is good until that arrives, and goes by itself before it runs out. Whatever else has nothing left to look somebody up with fails with `NotAllowed`, is under *Did not arrive*, and its app is told ([#5](https://github.com/fairgarden/delivery/pull/5))
+- Fixed: stopping a mailing could make the daily letting go of signatures fail ([#5](https://github.com/fairgarden/delivery/pull/5))
+- Fixed: with the embedded database, two requests at once could get each other's answers ([#5](https://github.com/fairgarden/delivery/pull/5))
+- For running it: the migration `0007_scheduled`. Rolled back past it, what waits for its time still goes then, and whoever asks for paper until then has a letter only on that day. Takes design 0.1.0-alpha.14 and localization 0.1.0-alpha.3 ([#5](https://github.com/fairgarden/delivery/pull/5))
+
 ## 0.1.0-alpha.1
 
 - **Breaking:** an app signs that it writes to each person, in `recipient.proof`, and in each of a mailing's `recipients`. The id service tells where somebody is for that signature and this service's own together, and for neither alone ([#2](https://github.com/fairgarden/delivery/pull/2))

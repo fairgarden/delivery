@@ -7,7 +7,6 @@ const DAY = 24 * 60 * 60 * 1000
 
 describe('the keys delivery signs in with', () => {
   const database = useDatabase()
-  const start = Date.now()
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllEnvs()
@@ -86,8 +85,8 @@ describe('the keys delivery signs in with', () => {
   it('are replaced each month, the next published a day before it is used', async () => {
     const { publishedKeys, signingKey } = await deployed('B', { A: 'three', B: 'four', C: 'five' })
     const first = (await signingKey('one.test')).kid
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(start + 31 * DAY)
+    // A month on: by the database's clock, which says when each was made.
+    await database.pool.query("update delivery_client_keys set created_at = created_at - interval '31 days'")
     expect((await signingKey('one.test')).kid).toBe(first)
     const [next] = kids(await publishedKeys('one.test'))
     expect(next).not.toBe(first)

@@ -19,7 +19,7 @@ const A_PAGE = 25
 
 /** Every message that came in, those an app has among them. */
 export default async function IncomingPage({ params, searchParams }: PageProps & { searchParams: Promise<{ page?: string }> }) {
-  const { site } = await overseerOf(params, '/incoming')
+  const { site } = await overseerOf(params, '/incoming', searchParams)
   // What came in and was never told of is looked for now.
   seeToTheRest(site)
   const [count, takes] = await Promise.all([countIncoming(site.tenant), takesMail(site.tenant)])

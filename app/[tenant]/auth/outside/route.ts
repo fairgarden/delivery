@@ -1,4 +1,5 @@
-import { isOwnPath, saveWanted, signedIn } from '@fairgarden/delivery/lib/session'
+import { isOwnPath } from '@fairgarden/delivery/lib/flow-state'
+import { saveWanted, signedIn } from '@fairgarden/delivery/lib/session'
 import { resolveSite } from '@fairgarden/delivery/lib/site'
 
 type Params = { params: Promise<{ tenant: string }> }

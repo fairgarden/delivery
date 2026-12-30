@@ -36,12 +36,14 @@ const REASON: Record<Reason, ReactNode> = {
   Unreadable: <Locale.ReasonUnreadable />,
   NotAllowed: <Locale.ReasonNotAllowed />,
   Unwanted: <Locale.ReasonUpToThem />,
+  TakenBack: <Locale.ReasonTakenBack />,
 }
 
 export const reasonIn = (reason: Reason, method: Method): ReactNode => (reason === 'NoAddress' && method === 'Email' ? <Locale.ReasonNoAddressEmail /> : REASON[reason])
 
 /** How far along something is. An email waits for nobody: it is tried again by itself. And of what is up to whoever it is for, that is all there is to say. */
 export function PhaseBadge({ of }: { of: Pick<Delivery, 'phase' | 'method' | 'reason' | 'digestId'> }) {
+  if (of.reason === 'TakenBack') return <Badge><Locale.PhaseTakenBack /></Badge>
   const { words, status } = PHASE[isUpToThem(of) ? 'Held' : of.phase === 'Waiting' && of.method === 'Email' ? 'Sending' : of.phase]
   return status ? <Badge status={status}>{words}</Badge> : <Badge>{words}</Badge>
 }

@@ -12,6 +12,17 @@ status-information = Information
 status-warning = Warning
 status-success = Done
 loading = Loading…
+saving = Saving…
+# Over why nothing came of a form, by its button.
+not-taken = That didn't go through.
+signed-out = You're signed out. Sign in again in a new tab, then come back here and try again. What you filled in is still here.
+sign-in-new-tab = Sign In in a New Tab
+# For somebody who signed in where another member had this open.
+someone-else = This page was opened by somebody else, so nothing was changed.
+load-again = Load the Page Again
+outdated = This page has been updated since you opened it. Copy what you filled in, then load the page again.
+not-sent = Check your connection, and try again. What you filled in is still here.
+failed = Something went wrong on our side. Try again in a little while. What you filled in is still here.
 # Where nobody has said what somebody is called.
 somebody = Somebody
 # The id service, among the apps that send things: it writes about people's accounts.
@@ -62,8 +73,11 @@ trail-more = More levels
 
 ## Signing in
 
-welcome = What your organization sends its members
-welcome-lede = Sign in to choose how often you hear from it. If you look after its mail, that is here too.
+# The page somebody sees who could not be signed in. Under it is one of the lines
+# below that say why, and a button to try again.
+not-signed-in = You're not signed in
+try-again = Try Again
+# The same button for somebody who was signed out.
 sign-in = Sign In
 
 # The page for somebody who signed in, and is not a member as far as this site
@@ -87,11 +101,20 @@ check-again = Check Again
 # Where the site has no list of members at all.
 members-only-none = Nothing here says who the members are yet, so nobody can come in. Whoever looks after this site sets that up.
 
+# Over the same lines for somebody who is signed in all the same.
 error-title = That didn't work.
 error-access-denied = You cancelled signing in.
-error-expired = Signing in took too long. Try again.
-error-sign-in-failed = Signing in did not work. Try again.
-error-unknown = Something went wrong. Try again.
+error-expired = Signing in took too long.
+# Somebody signed them out everywhere while they were on their way here.
+error-ended-meanwhile = You were signed out while you were signing in.
+error-not-kept = Your browser didn't keep the sign-in. Allow cookies for this site, or open it in another browser.
+error-sign-in-failed = Signing in did not work.
+# They sent a form once their session was over.
+error-signed-out = Nothing was changed, since you were signed out by then.
+# They signed out, and their account is signed in to other services as well.
+error-signed-out-here = You are signed out here. You may still be signed in to your account, which can't be reached right now.
+error-unreachable = Your account can't be reached right now. Try again in a few minutes.
+error-unknown = Something went wrong.
 
 nothing-here = There is nothing at this address
 nothing-here-note = What was here may have been let go: what was sent is not kept forever.
@@ -115,6 +138,8 @@ phase-failed = Not delivered
 from-preview = This is from a preview
 from-preview-note = A preview is for trying things out. Its email goes into a mailbox of its own, and to nobody else.
 phase-cancelled = Set aside
+# The app that sent it, or somebody here, had it not go after all.
+phase-taken-back = Taken back
 # It goes as often as whoever it is for likes to hear from the organization, or not
 # at all: which of those is not said.
 phase-up-to-them = As they like
@@ -130,6 +155,7 @@ count-sent = { NUMBER($count) } sent, with no word yet that it arrived
 count-delivered = { NUMBER($count) } delivered
 count-failed = { NUMBER($count) } not delivered
 count-cancelled = { NUMBER($count) } set aside
+count-taken-back = { NUMBER($count) } taken back
 # News: it goes as often as each of them likes, or not at all.
 count-up-to-them =
     { $count ->
@@ -153,6 +179,7 @@ reason-not-found = Nobody was there to take it.
 reason-expired = It was of no more use by the time it could have been sent.
 reason-unreadable = What it said could not be opened any more.
 reason-not-allowed = Your documents do not let this app write to people this way, or what it signed to say that it does is no longer good.
+reason-taken-back = It was taken back before it went.
 # News that somebody gets as often as they like, or not at all: which is not said.
 reason-up-to-them = They get it as often as they like to hear from us.
 
@@ -186,6 +213,74 @@ did-not-arrive = Did not arrive
 new-mail = New mail
 to-mail = To mail
 to-hand-over = To hand over
+# Of an email that waits for a time its app gave, or of all of them that went to many people.
+# Variables:
+#   $at (Date) - That time, as it is where the organization is.
+goes-out = Goes out { DATETIME($at, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "numeric", timeZoneName: "short") }
+# A button, for what waits for such a time. It asks first, and the next three are what it asks.
+send-now = Send It Now
+send-now-ask = Send it now?
+sending = Sending…
+keep-waiting = Let It Wait
+# What it asks of one email that every member is to have, which some would rather have with their digest. Which it is, is theirs to say, so it is not said here.
+send-now-or-digest = It goes at once, or with their digest if that is how they like to have it. Once it has gone, it can't be taken back.
+# And what is said once that is done.
+said-now-or-digest = It doesn't wait for its time any more.
+said-now-or-digest-note = It goes at once, or with their digest if that is how they like to have it.
+# A button, for something that waits for its time not to go at all. It asks first too.
+stop = Stop
+stop-ask = Stop it?
+stop-yes = Stop It
+stopping = Stopping…
+keep-it = Keep It
+# Beside a letter: the last day to mail it. That is the day the emails go, or some days before it is to be read, whichever is first.
+# Variables:
+#   $day (Date) - That day.
+mail-by = Mail it by { DATETIME($day, weekday: "long", month: "long", day: "numeric") }
+# The same where that is today, or was before today.
+mail-today = Mail it today
+# A button, that opens every letter there is to print, one after another.
+print-all = Print All of Them
+# In place of that, where it is not known yet where some of the letters go: those can't be printed.
+# Variables:
+#   $count (Number) - How many it prints now.
+print-ready = Print the { NUMBER($count) } That Are Ready
+# Under the button, or in its place where there is nothing to print at all so far.
+# Variables:
+#   $count (Number) - How many letters are for people whose address is still being looked up.
+still-addressed =
+    { $count ->
+        [one] { NUMBER($count) } letter is still being addressed, and comes up here once it is. Load this page again in a minute.
+       *[other] { NUMBER($count) } letters are still being addressed, and come up here once they are. Load this page again in a minute.
+    }
+# In place of that, where there are more than go in one print.
+# Variables:
+#   $count (Number) - How many go in one.
+print-first = Print the First { NUMBER($count) }
+# Variables:
+#   $count (Number) - How many go in one.
+#   $left (Number) - How many there are besides.
+print-first-note =
+    It takes { NUMBER($count) } at a time, the ones to mail first.
+    { $left ->
+        [one] { NUMBER($left) } more is left, and comes up here once these are marked as mailed or delivered.
+       *[other] { NUMBER($left) } more are left, and come up here as these are marked as mailed or delivered.
+    }
+print-all-note = Each begins on a new page. Print on one side of the paper: on both, one person's letter would begin on the back of another's.
+print-all-files = Some have files that go with them, which are not in this. Open each letter to print those.
+# Letters that somebody printed, and that were taken back before anybody mailed them.
+do-not-mail = Don't mail these
+do-not-mail-lede = They were printed, and then taken back. Throw them away.
+# Variables:
+#   $count (Number) - How many letters.
+#   $app (String) - The app they are from.
+letters-from =
+    { $count ->
+        [one] { $count } letter, from { $app }
+       *[other] { $count } letters, from { $app }
+    }
+put-away = Mark as Put Away
+said-put-away = They are marked as put away
 nothing-to-do = Nothing waits for you
 nothing-to-do-note = A letter to print, or an email that did not arrive, shows here as soon as there is one.
 sent-lede = The latest first.

@@ -15,7 +15,7 @@ const A_PAGE = 25
 /** One campaign, or one tag: how much of what is in it arrived, and each thing, from whichever app. */
 export async function TogetherPage({ params, by, name, page }: PageProps & { by: By; name: string; page: { page?: string } }) {
   const path = `/campaigns/${by === 'campaign' ? '' : 'tags/'}${encodeURIComponent(name)}`
-  const { site } = await overseerOf(params, path)
+  const { site } = await overseerOf(params, path, Promise.resolve(page))
   const count = await countSingle(site.tenant, by, name)
   const paging = pagingOf(page, A_PAGE, count)
   const [{ counts, letters, single }, apps] = await Promise.all([findTogether(site.tenant, by, name, paging), appNames(site)])

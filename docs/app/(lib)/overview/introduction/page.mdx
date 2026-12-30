@@ -7,8 +7,9 @@ became of it.
    it is to go, and what it says.
 2. This service asks [the id service](/overview/id) where that person gets their
    mail. The app is never told.
-3. An email goes out at once, or [as soon as it can](/overview/queue). A letter
-   waits for [somebody to print and mail it](/overview/paper). News waits for
+3. An email goes out at once, [as soon as it can](/overview/queue), or
+   [at a time the app gives](/overview/sending#at-a-time). A letter waits for
+   [somebody to print and mail it](/overview/paper). News waits for
    [the day that person hears from the organization](/overview/digests).
 4. What becomes of it is written down: it arrived, it bounced, it came back. The
    app can ask.
@@ -46,6 +47,8 @@ apps/delivery/
 | `at-its-foot.ts`, `unsubscribe.ts` | How to get news less often, or not at all, from the email itself |
 | `together.ts` | Campaigns and tags |
 | `mailings.ts`, `fill.ts`, `opens.ts` | One letter to many people, what is each one's own in it, and whether it was opened |
+| `scheduled.ts`, `send-at.ts` | What waits for a time: giving it another, sending it now, and taking it back |
+| `one-after-another.ts`, `letters-page.ts` | Many letters in one print |
 | `censor.ts` | Blacking out what lets somebody in |
 | `contacts.ts`, `proofs.ts` | Asking the id service where somebody is, and what an app signs for that |
 | `address-pattern.ts`, `addresses.ts` | What email is from, and whose an address is |

@@ -53,6 +53,64 @@ export interface Messages {
    */
   Loading: Message<Record<never, never>>
   /**
+   * ```ftl
+   * saving = Saving…
+   * ```
+   */
+  Saving: Message<Record<never, never>>
+  /**
+   * Over why nothing came of a form, by its button.
+   *
+   * ```ftl
+   * not-taken = That didn't go through.
+   * ```
+   */
+  NotTaken: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * signed-out = You're signed out. Sign in again in a new tab, then come back here and try again. What you filled in is still here.
+   * ```
+   */
+  SignedOut: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * sign-in-new-tab = Sign In in a New Tab
+   * ```
+   */
+  SignInNewTab: Message<Record<never, never>>
+  /**
+   * For somebody who signed in where another member had this open.
+   *
+   * ```ftl
+   * someone-else = This page was opened by somebody else, so nothing was changed.
+   * ```
+   */
+  SomeoneElse: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * load-again = Load the Page Again
+   * ```
+   */
+  LoadAgain: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * outdated = This page has been updated since you opened it. Copy what you filled in, then load the page again.
+   * ```
+   */
+  Outdated: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * not-sent = Check your connection, and try again. What you filled in is still here.
+   * ```
+   */
+  NotSent: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * failed = Something went wrong on our side. Try again in a little while. What you filled in is still here.
+   * ```
+   */
+  Failed: Message<Record<never, never>>
+  /**
    * Where nobody has said what somebody is called.
    *
    * ```ftl
@@ -256,18 +314,23 @@ export interface Messages {
    */
   TrailMore: Message<Record<never, never>>
   /**
+   * The page somebody sees who could not be signed in. Under it is one of the lines
+   * below that say why, and a button to try again.
+   *
    * ```ftl
-   * welcome = What your organization sends its members
+   * not-signed-in = You're not signed in
    * ```
    */
-  Welcome: Message<Record<never, never>>
+  NotSignedIn: Message<Record<never, never>>
   /**
    * ```ftl
-   * welcome-lede = Sign in to choose how often you hear from it. If you look after its mail, that is here too.
+   * try-again = Try Again
    * ```
    */
-  WelcomeLede: Message<Record<never, never>>
+  TryAgain: Message<Record<never, never>>
   /**
+   * The same button for somebody who was signed out.
+   *
    * ```ftl
    * sign-in = Sign In
    * ```
@@ -357,6 +420,8 @@ export interface Messages {
    */
   MembersOnlyNone: Message<Record<never, never>>
   /**
+   * Over the same lines for somebody who is signed in all the same.
+   *
    * ```ftl
    * error-title = That didn't work.
    * ```
@@ -370,19 +435,55 @@ export interface Messages {
   ErrorAccessDenied: Message<Record<never, never>>
   /**
    * ```ftl
-   * error-expired = Signing in took too long. Try again.
+   * error-expired = Signing in took too long.
    * ```
    */
   ErrorExpired: Message<Record<never, never>>
   /**
+   * Somebody signed them out everywhere while they were on their way here.
+   *
    * ```ftl
-   * error-sign-in-failed = Signing in did not work. Try again.
+   * error-ended-meanwhile = You were signed out while you were signing in.
+   * ```
+   */
+  ErrorEndedMeanwhile: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * error-not-kept = Your browser didn't keep the sign-in. Allow cookies for this site, or open it in another browser.
+   * ```
+   */
+  ErrorNotKept: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * error-sign-in-failed = Signing in did not work.
    * ```
    */
   ErrorSignInFailed: Message<Record<never, never>>
   /**
+   * They sent a form once their session was over.
+   *
    * ```ftl
-   * error-unknown = Something went wrong. Try again.
+   * error-signed-out = Nothing was changed, since you were signed out by then.
+   * ```
+   */
+  ErrorSignedOut: Message<Record<never, never>>
+  /**
+   * They signed out, and their account is signed in to other services as well.
+   *
+   * ```ftl
+   * error-signed-out-here = You are signed out here. You may still be signed in to your account, which can't be reached right now.
+   * ```
+   */
+  ErrorSignedOutHere: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * error-unreachable = Your account can't be reached right now. Try again in a few minutes.
+   * ```
+   */
+  ErrorUnreachable: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * error-unknown = Something went wrong.
    * ```
    */
   ErrorUnknown: Message<Record<never, never>>
@@ -475,6 +576,14 @@ export interface Messages {
    */
   PhaseCancelled: Message<Record<never, never>>
   /**
+   * The app that sent it, or somebody here, had it not go after all.
+   *
+   * ```ftl
+   * phase-taken-back = Taken back
+   * ```
+   */
+  PhaseTakenBack: Message<Record<never, never>>
+  /**
    * It goes as often as whoever it is for likes to hear from the organization, or not
    * at all: which of those is not said.
    *
@@ -534,6 +643,14 @@ export interface Messages {
    * ```
    */
   CountCancelled: Message<{
+    count: number | NumberValue
+  }>
+  /**
+   * ```ftl
+   * count-taken-back = { NUMBER($count) } taken back
+   * ```
+   */
+  CountTakenBack: Message<{
     count: number | NumberValue
   }>
   /**
@@ -636,6 +753,12 @@ export interface Messages {
    * ```
    */
   ReasonNotAllowed: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * reason-taken-back = It was taken back before it went.
+   * ```
+   */
+  ReasonTakenBack: Message<Record<never, never>>
   /**
    * News that somebody gets as often as they like, or not at all: which is not said.
    *
@@ -763,6 +886,266 @@ export interface Messages {
    * ```
    */
   ToHandOver: Message<Record<never, never>>
+  /**
+   * Of an email that waits for a time its app gave, or of all of them that went to many people.
+   * Variables:
+   *   $at (Date) - That time, as it is where the organization is.
+   *
+   * ```ftl
+   * goes-out = Goes out { DATETIME($at, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "numeric", timeZoneName: "short") }
+   * ```
+   */
+  GoesOut: Message<{
+    /**
+     * That time, as it is where the organization is.
+     */
+    at: Date | DateValue
+  }>
+  /**
+   * A button, for what waits for such a time. It asks first, and the next three are what it asks.
+   *
+   * ```ftl
+   * send-now = Send It Now
+   * ```
+   */
+  SendNow: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * send-now-ask = Send it now?
+   * ```
+   */
+  SendNowAsk: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * sending = Sending…
+   * ```
+   */
+  Sending: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * keep-waiting = Let It Wait
+   * ```
+   */
+  KeepWaiting: Message<Record<never, never>>
+  /**
+   * What it asks of one email that every member is to have, which some would rather have with their digest. Which it is, is theirs to say, so it is not said here.
+   *
+   * ```ftl
+   * send-now-or-digest = It goes at once, or with their digest if that is how they like to have it. Once it has gone, it can't be taken back.
+   * ```
+   */
+  SendNowOrDigest: Message<Record<never, never>>
+  /**
+   * And what is said once that is done.
+   *
+   * ```ftl
+   * said-now-or-digest = It doesn't wait for its time any more.
+   * ```
+   */
+  SaidNowOrDigest: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-now-or-digest-note = It goes at once, or with their digest if that is how they like to have it.
+   * ```
+   */
+  SaidNowOrDigestNote: Message<Record<never, never>>
+  /**
+   * A button, for something that waits for its time not to go at all. It asks first too.
+   *
+   * ```ftl
+   * stop = Stop
+   * ```
+   */
+  Stop: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stop-ask = Stop it?
+   * ```
+   */
+  StopAsk: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stop-yes = Stop It
+   * ```
+   */
+  StopYes: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stopping = Stopping…
+   * ```
+   */
+  Stopping: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * keep-it = Keep It
+   * ```
+   */
+  KeepIt: Message<Record<never, never>>
+  /**
+   * Beside a letter: the last day to mail it. That is the day the emails go, or some days before it is to be read, whichever is first.
+   * Variables:
+   *   $day (Date) - That day.
+   *
+   * ```ftl
+   * mail-by = Mail it by { DATETIME($day, weekday: "long", month: "long", day: "numeric") }
+   * ```
+   */
+  MailBy: Message<{
+    /**
+     * That day.
+     */
+    day: Date | DateValue
+  }>
+  /**
+   * The same where that is today, or was before today.
+   *
+   * ```ftl
+   * mail-today = Mail it today
+   * ```
+   */
+  MailToday: Message<Record<never, never>>
+  /**
+   * A button, that opens every letter there is to print, one after another.
+   *
+   * ```ftl
+   * print-all = Print All of Them
+   * ```
+   */
+  PrintAll: Message<Record<never, never>>
+  /**
+   * In place of that, where it is not known yet where some of the letters go: those can't be printed.
+   * Variables:
+   *   $count (Number) - How many it prints now.
+   *
+   * ```ftl
+   * print-ready = Print the { NUMBER($count) } That Are Ready
+   * ```
+   */
+  PrintReady: Message<{
+    /**
+     * How many it prints now.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * Under the button, or in its place where there is nothing to print at all so far.
+   * Variables:
+   *   $count (Number) - How many letters are for people whose address is still being looked up.
+   *
+   * ```ftl
+   * still-addressed =
+   *     { $count ->
+   *         [one] { NUMBER($count) } letter is still being addressed, and comes up here once it is. Load this page again in a minute.
+   *        *[other] { NUMBER($count) } letters are still being addressed, and come up here once they are. Load this page again in a minute.
+   *     }
+   * ```
+   */
+  StillAddressed: Message<{
+    /**
+     * How many letters are for people whose address is still being looked up.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * In place of that, where there are more than go in one print.
+   * Variables:
+   *   $count (Number) - How many go in one.
+   *
+   * ```ftl
+   * print-first = Print the First { NUMBER($count) }
+   * ```
+   */
+  PrintFirst: Message<{
+    /**
+     * How many go in one.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * Variables:
+   *   $count (Number) - How many go in one.
+   *   $left (Number) - How many there are besides.
+   *
+   * ```ftl
+   * print-first-note =
+   *     It takes { NUMBER($count) } at a time, the ones to mail first.
+   *     { $left ->
+   *         [one] { NUMBER($left) } more is left, and comes up here once these are marked as mailed or delivered.
+   *        *[other] { NUMBER($left) } more are left, and come up here as these are marked as mailed or delivered.
+   *     }
+   * ```
+   */
+  PrintFirstNote: Message<{
+    /**
+     * How many go in one.
+     */
+    count: number | NumberValue
+    /**
+     * How many there are besides.
+     */
+    left: number | NumberValue
+  }>
+  /**
+   * ```ftl
+   * print-all-note = Each begins on a new page. Print on one side of the paper: on both, one person's letter would begin on the back of another's.
+   * ```
+   */
+  PrintAllNote: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * print-all-files = Some have files that go with them, which are not in this. Open each letter to print those.
+   * ```
+   */
+  PrintAllFiles: Message<Record<never, never>>
+  /**
+   * Letters that somebody printed, and that were taken back before anybody mailed them.
+   *
+   * ```ftl
+   * do-not-mail = Don't mail these
+   * ```
+   */
+  DoNotMail: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * do-not-mail-lede = They were printed, and then taken back. Throw them away.
+   * ```
+   */
+  DoNotMailLede: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $count (Number) - How many letters.
+   *   $app (String) - The app they are from.
+   *
+   * ```ftl
+   * letters-from =
+   *     { $count ->
+   *         [one] { $count } letter, from { $app }
+   *        *[other] { $count } letters, from { $app }
+   *     }
+   * ```
+   */
+  LettersFrom: Message<{
+    /**
+     * The app they are from.
+     */
+    app: string
+    /**
+     * How many letters.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * ```ftl
+   * put-away = Mark as Put Away
+   * ```
+   */
+  PutAway: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-put-away = They are marked as put away
+   * ```
+   */
+  SaidPutAway: Message<Record<never, never>>
   /**
    * ```ftl
    * nothing-to-do = Nothing waits for you

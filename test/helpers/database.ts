@@ -9,6 +9,8 @@ import { declaredMigrations, migrate } from '@fairgarden/distribution/migrations
 export const ROOT = path.resolve(import.meta.dirname, '..', '..')
 
 const SERVER = process.env.FG_DELIVERY_TEST_DATABASE_URL
+/** Whether it is one on a server: only there do two wait for each other. */
+export const isServer = Boolean(SERVER)
 
 /**
  * A fresh in-memory Postgres for one test file, reached the way production

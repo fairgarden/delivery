@@ -17,10 +17,15 @@ News for somebody's digest is not in the queue yet. It is held, with the day it 
 and the same schedule puts each person's together on that day. What it makes is an email
 or a letter like any other, and goes from there.
 
+What is to go at [a time its app gave](/overview/sending#at-a-time) is planned as soon as
+it is asked for, so that letters are there to print. Its emails are in the queue from then
+on, and are due at that time.
+
 ## The schedule
 
 Something has to call `/api/webhooks/due` every few minutes. One call is for every
-site a deployment serves. It is told nothing, and can do no harm. Which address it calls
+site a deployment serves. How often that is says how long after its `sendAt` an email
+may go. It is told nothing, and can do no harm. Which address it calls
 makes no difference to what is sent: links in it go to each site's own domain, or, on a
 preview, to the preview.
 
@@ -66,6 +71,7 @@ included. Have a plan with room for both before sending a long one.
 | Too many at once | Everything waits a moment. |
 | The plan's limit for the day or month, a key that is turned away, or a domain that is not verified | Everything it is so of waits, for as long as it takes, and is asked after every few minutes. No email is given up on for it. |
 | The id service does not answer | As for no answer, for that site alone. |
+| Its app's [proof](/overview/sending#showing-that-you-write-to-them) has run out | It fails, with `NotAllowed`, whatever it waited for: nobody can be looked up for it any more. A letter whose envelope is printed has what it needs. |
 
 A code or a link that somebody is waiting for does not wait with the rest. Where
 something sent at once, with [`secrets`](/overview/sending#secrets) in it, cannot go

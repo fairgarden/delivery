@@ -1,11 +1,11 @@
 import { signOutUrl } from '@fairgarden/delivery/lib/auth'
-import { endSession, forgetWanted, signedIn } from '@fairgarden/delivery/lib/session'
+import { endSession, forgetCame, forgetWanted, signedIn } from '@fairgarden/delivery/lib/session'
 import { resolveSite } from '@fairgarden/delivery/lib/site'
 
 type Params = { params: Promise<{ tenant: string }> }
 
 // Sign out here, then at the site's id service, which asks the person to
-// confirm and sends them back. Only from this service's own pages: another
+// confirm, and is where they stay. Only from this service's own pages: another
 // site's form cannot sign anyone out.
 export const POST = async (request: Request, { params }: Params) => {
   const site = resolveSite((await params).tenant, request.headers)
@@ -17,5 +17,6 @@ export const POST = async (request: Request, { params }: Params) => {
   const session = await signedIn(site)
   await endSession(site)
   await forgetWanted(site)
-  return Response.redirect(await signOutUrl(site, session?.idToken), 303)
+  await forgetCame(site)
+  return Response.redirect((await signOutUrl(site, session?.idToken)) ?? `${site.url}/?error=signed_out_here`, 303)
 }

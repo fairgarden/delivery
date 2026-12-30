@@ -21,6 +21,9 @@ database of its own that is gone again afterwards:
 FG_DELIVERY_TEST_DATABASE_URL=postgres://postgres:postgres@localhost/postgres pnpm test
 ```
 
+The tests of two at once run only there. The workflow has such a server, and runs all of
+them on both.
+
 The browser tests run a production build with `e2e/mock-id.ts`, which stands in for
 the id service and for an app beside it. Email goes into the mailbox at
 `/dev/mailbox`, and comes in as a mail server hands it over.

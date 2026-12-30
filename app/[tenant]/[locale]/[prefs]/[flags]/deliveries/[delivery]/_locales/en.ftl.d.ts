@@ -70,6 +70,36 @@ export interface Messages {
     at: Date | DateValue
   }>
   /**
+   * When what waits for a time goes, or went.
+   *
+   * ```ftl
+   * fact-set-for = Set for
+   * ```
+   */
+  FactSetFor: Message<Record<never, never>>
+  /**
+   * Of a letter that is not mailed yet: the last day to do so, for it to be there in time.
+   *
+   * ```ftl
+   * fact-mail-by = Mail it by
+   * ```
+   */
+  FactMailBy: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $day (Date) - That day.
+   *
+   * ```ftl
+   * weekday = { DATETIME($day, weekday: "long", month: "long", day: "numeric") }
+   * ```
+   */
+  Weekday: Message<{
+    /**
+     * That day.
+     */
+    day: Date | DateValue
+  }>
+  /**
    * ```ftl
    * said-mailed = It is marked as mailed
    * ```
@@ -94,6 +124,36 @@ export interface Messages {
    */
   SaidAgain: Message<Record<never, never>>
   /**
+   * Of an email that would have waited for its time.
+   *
+   * ```ftl
+   * said-now = It is on its way
+   * ```
+   */
+  SaidNow: Message<Record<never, never>>
+  /**
+   * The same, which goes on paper now.
+   *
+   * ```ftl
+   * said-a-letter = It is a letter now.
+   * ```
+   */
+  SaidALetter: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-a-letter-note = It doesn't wait for its time: print it and mail it, as it says below.
+   * ```
+   */
+  SaidALetterNote: Message<Record<never, never>>
+  /**
+   * And a letter that is an email again, before that time.
+   *
+   * ```ftl
+   * said-waits = It waits for its time now
+   * ```
+   */
+  SaidWaits: Message<Record<never, never>>
+  /**
    * ```ftl
    * said-cancelled = It is set aside
    * ```
@@ -111,18 +171,6 @@ export interface Messages {
    * ```
    */
   SaidMovedOnNote: Message<Record<never, never>>
-  /**
-   * ```ftl
-   * said-bad-date = That date will not do
-   * ```
-   */
-  SaidBadDate: Message<Record<never, never>>
-  /**
-   * ```ftl
-   * said-bad-date-note = Give the day it happened: today, or a day before.
-   * ```
-   */
-  SaidBadDateNote: Message<Record<never, never>>
   /**
    * Why there is no envelope to print.
    *
@@ -177,18 +225,6 @@ export interface Messages {
   SaidOpenedBeforeNote: Message<Record<never, never>>
   /**
    * ```ftl
-   * said-bad-number = That number will not do
-   * ```
-   */
-  SaidBadNumber: Message<Record<never, never>>
-  /**
-   * ```ftl
-   * said-bad-number-note = It is the long one on the green and white receipt: 20 to 22 digits.
-   * ```
-   */
-  SaidBadNumberNote: Message<Record<never, never>>
-  /**
-   * ```ftl
    * what-to-do = What to do
    * ```
    */
@@ -199,6 +235,42 @@ export interface Messages {
    * ```
    */
   TryingAgain: Message<Record<never, never>>
+  /**
+   * In place of that, of a letter.
+   *
+   * ```ftl
+   * looking-up = Where they get their mail is being looked up. It is here to print as soon as that is known.
+   * ```
+   */
+  LookingUp: Message<Record<never, never>>
+  /**
+   * In place of that, where the time it goes at is over this line.
+   *
+   * ```ftl
+   * goes-by-itself = It goes by itself, by email.
+   * ```
+   */
+  GoesByItself: Message<Record<never, never>>
+  /**
+   * The same, of what may go with their digest.
+   *
+   * ```ftl
+   * goes-by-itself-or-digest = It goes by itself, by email or with their digest.
+   * ```
+   */
+  GoesByItselfOrDigest: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * send-now-about = The email goes out at once, and can't be taken back.
+   * ```
+   */
+  SendNowAbout: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stop-about = They don't get it. For them to have it after all, its app has to ask for it again.
+   * ```
+   */
+  StopAbout: Message<Record<never, never>>
   /**
    * ```ftl
    * print-letter = Print the letter
@@ -372,6 +444,22 @@ export interface Messages {
    */
   CertifiedNumberNote: Message<Record<never, never>>
   /**
+   * Under its box, where the number that is typed there is none of theirs.
+   *
+   * ```ftl
+   * certified-number-wrong = Enter all 20 to 22 digits.
+   * ```
+   */
+  CertifiedNumberWrong: Message<Record<never, never>>
+  /**
+   * Under the box for a day, whichever of them it is, where that is one to come, or none at all.
+   *
+   * ```ftl
+   * day-wrong = Enter the day it happened: today, or a day in the last year.
+   * ```
+   */
+  DayWrong: Message<Record<never, never>>
+  /**
    * ```ftl
    * mark-mailed = Mark as Mailed
    * ```
@@ -522,6 +610,14 @@ export interface Messages {
    */
   UpToThemNote: Message<Record<never, never>>
   /**
+   * The same, of what every member has to know: nobody can do without it.
+   *
+   * ```ftl
+   * up-to-them-required = It goes with everything else that waits for them: once a week or once a month, as they like to hear from you. The app that sent it is not told which.
+   * ```
+   */
+  UpToThemRequired: Message<Record<never, never>>
+  /**
    * ```ftl
    * in-their-digest = It went to them with everything else, in their digest.
    * ```
@@ -607,6 +703,38 @@ export interface Messages {
    * ```
    */
   NothingMoreNote: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * taken-back = Taken back.
+   * ```
+   */
+  TakenBack: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * taken-back-note = It goes to nobody.
+   * ```
+   */
+  TakenBackNote: Message<Record<never, never>>
+  /**
+   * Of a letter that somebody printed, and that nobody has said went.
+   *
+   * ```ftl
+   * taken-back-printed = Taken back. Don't mail it.
+   * ```
+   */
+  TakenBackPrinted: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * taken-back-printed-in-person = Taken back. Don't take it to them.
+   * ```
+   */
+  TakenBackPrintedInPerson: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * taken-back-printed-note = It was printed before that. Throw it away.
+   * ```
+   */
+  TakenBackPrintedNote: Message<Record<never, never>>
   /**
    * ```ftl
    * what-it-says = What it says
@@ -764,10 +892,44 @@ export interface Messages {
   ActOnPaper: Message<Record<never, never>>
   /**
    * ```ftl
-   * act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this has a day to be read by.
+   * act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this can't wait for it any longer.
    * ```
    */
   ActByItself: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $app (String) - The app it is from.
+   *
+   * ```ftl
+   * act-another-time = { $app } gave it another time.
+   * ```
+   */
+  ActAnotherTime: Message<{
+    /**
+     * The app it is from.
+     */
+    app: string
+  }>
+  /**
+   * ```ftl
+   * act-at-once-by = had it go at once.
+   * ```
+   */
+  ActAtOnceBy: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * act-taken-back = { $app } took it back.
+   * ```
+   */
+  ActTakenBack: Message<{
+    app: string | number | NumberValue | Date | DateValue
+  }>
+  /**
+   * ```ftl
+   * act-taken-back-by = stopped it.
+   * ```
+   */
+  ActTakenBackBy: Message<Record<never, never>>
   /**
    * Variables:
    *   $on (Date) - The day.

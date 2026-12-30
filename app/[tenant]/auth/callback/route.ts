@@ -1,9 +1,10 @@
 import { completeSignIn } from '@fairgarden/delivery/lib/auth'
+import { beganJustNow, pageIn } from '@fairgarden/delivery/lib/flow-state'
 import { href } from '@fairgarden/delivery/lib/href'
 import { readsHere, rememberSignIn } from '@fairgarden/delivery/lib/people'
 import { logError } from '@fairgarden/delivery/lib/log'
 import { rememberPerson } from '@fairgarden/delivery/lib/remember'
-import { afterSignIn, startSession, takeFlow } from '@fairgarden/delivery/lib/session'
+import { afterSignIn, keepForAgain, knownSession, saveCame, startSession, takeFlow } from '@fairgarden/delivery/lib/session'
 import { resolveSite } from '@fairgarden/delivery/lib/site'
 
 type Params = { params: Promise<{ tenant: string }> }
@@ -14,16 +15,25 @@ export const GET = async (request: Request, { params }: Params) => {
   const { tenant } = await params
   const site = resolveSite(tenant, request.headers)
   if (!site) return new Response('Not found', { status: 404 })
-  const { url } = site
-  const search = new URL(request.url).search
-  const flow = await takeFlow(site)
-  if (!flow) return Response.redirect(`${url}/?error=expired`, 303)
+  const { origin } = new URL(site.url)
+  const { search, searchParams: query } = new URL(request.url)
+  const state = query.get('state') ?? ''
+  const page = pageIn(state)
 
-  // Home, which says what went wrong, whatever page they were on the way to:
-  // some send someone signed out to sign in again, and so round and round.
-  const failed = (error: string) => Response.redirect(`${url}/?${new URLSearchParams({ error })}`, 303)
+  // The front page, which says what went wrong, whatever page they were on the
+  // way to: that one would send them to sign in again, and so round and round.
+  const failed = async (error: string) => {
+    await keepForAgain(site, page)
+    return Response.redirect(`${site.url}/?${new URLSearchParams({ error })}`, 303)
+  }
 
-  const query = new URLSearchParams(search)
+  const flow = await takeFlow(site, state)
+  if (!flow) {
+    // They are in by now, from another tab.
+    const { session, outsider } = await knownSession(site)
+    if (session ?? outsider) return Response.redirect(`${origin}${href(page, { tenant })}`, 303)
+    return failed(beganJustNow(state) ? 'not_kept' : 'expired')
+  }
   // Most often, the person cancelled signing in.
   if (query.has('error')) return failed(query.get('error')!)
 
@@ -31,13 +41,13 @@ export const GET = async (request: Request, { params }: Params) => {
     const { session, member, roles, preferences } = await completeSignIn(site, search, flow)
     await rememberSignIn(site.tenant, { ...session, member, roles })
     await startSession(site, session)
+    await saveCame(site)
     // Back where they started, in the language they read: the id service may
     // have just asked them.
     const locale = await rememberPerson(site, preferences)
-    const { origin } = new URL(url)
     // Somebody who is no member is told so on the front page. The page they came for is kept, for when they are one.
     const { reads } = await readsHere(site.tenant, session.sub)
-    const to = await afterSignIn(site, { sub: session.sub, reads, returnTo: flow.returnTo, again: flow.again })
+    const to = await afterSignIn(site, { sub: session.sub, reads, returnTo: page, again: flow.again })
     return Response.redirect(`${origin}${href(to, { tenant, locale })}`, 303)
   } catch (error) {
     logError('[delivery] sign-in failed', error)

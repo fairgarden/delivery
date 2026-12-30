@@ -1,9 +1,9 @@
-import { and, count, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, isNotNull, not, sql, type SQL } from 'drizzle-orm'
 import { answerTo, writerAt } from './addresses.ts'
 import { withChoices } from './at-its-foot.ts'
 import { getConfig, isPreview } from './config.ts'
 import { ContactsUnavailable, contactOf, NotAllowed, type Contact } from './contacts.ts'
-import { db } from './db.ts'
+import { db, TO_CHANGE } from './db.ts'
 import { filesUnder, inFull, isPaper, moveTo, ofAttempt, ofDelivery, record, sentToMark, today, whole, type Attempt, type Delivery } from './deliveries.ts'
 import { carrierAt, NotSent, patternAt, sendEmail, type Provider } from './email.ts'
 import { filesOf } from './files.ts'
@@ -11,7 +11,7 @@ import { endTurn, heldAmong, hold, keepTurn, letThrough, placeInLine, slowDown, 
 import { logError } from './log.ts'
 import { DEFAULT_LANGUAGE } from './languages.ts'
 import { withDot } from './opens.ts'
-import { isLeftToThem, isUnwanted } from './preferences.ts'
+import { isForPaper, isLeftToThem, isUnwanted } from './preferences.ts'
 import { proofsIn, putBack } from './put-back.ts'
 import { attempts, deliveries, mailings, OWN_NAME, type Act, type HeldFor } from './schema.ts'
 import { servicesOf } from './services.ts'
@@ -29,6 +29,11 @@ import { stopUrl } from './unsubscribe.ts'
  * and whatever did not go, is worked through by whoever comes next: a schedule
  * that calls every few minutes, above all, and anybody who opens a page or
  * sends something in between.
+ *
+ * What has a time to go at is taken up twice. As it comes, whoever gets it on
+ * paper has a letter to be printed, and what can go nowhere fails while there is
+ * time to do something about that; an email is due again at its time, and goes
+ * then. By the database's clock alone, as every process has that one.
  *
  * An email fails for what is wrong with it, or with its address. That its
  * provider has had enough for a day, or turns the account away, is nothing it
@@ -81,9 +86,8 @@ const insist = async (write: () => Promise<void>): Promise<void> => {
 /** Write down what came of an attempt. Not where that is settled, or somebody else has taken it up since this one was given up on: only that it went is said all the same, as it did. */
 const moved = async (attempt: Attempt, delivery: Delivery, to: Parameters<typeof moveTo>[2], act?: Act): Promise<void> =>
   (await db()).transaction(async (tx) => {
-    // The delivery before its attempt, as everything here takes them: two that wait for each other would have one of them fail.
-    await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(delivery)).for('update')
-    const [now] = await tx.select({ phase: attempts.phase, tries: attempts.tries }).from(attempts).where(ofAttempt(attempt)).for('update')
+    await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(delivery)).for(TO_CHANGE)
+    const [now] = await tx.select({ phase: attempts.phase, tries: attempts.tries }).from(attempts).where(ofAttempt(attempt)).for(TO_CHANGE)
     const isMine = now?.phase === 'Sending' && now.tries === attempt.tries
     if (!isMine && !(to.phase === 'Sent' && (now?.phase === 'Sending' || now?.phase === 'Waiting'))) return
     await moveTo(tx, attempt, to)
@@ -97,13 +101,13 @@ const again = (attempt: Attempt, delivery: Delivery): Promise<void> => {
   return wait === undefined ? moved(attempt, delivery, { phase: 'Failed', reason: 'NotReached', tries }, 'failed') : moved(attempt, delivery, { phase: 'Waiting', tries, nextTryAt: new Date(Date.now() + wait) })
 }
 
-/** One go at an attempt: where it is to go, and, for an email, sending it there. One that is `wanted` now goes even where the rest wait, and finds out whether they still have to. */
-const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: Delivery, wanted: boolean): Promise<void> => {
+/** One go at an attempt: where it is to go, and, for an email, sending it there, unless it is `early`. One that is `wanted` now goes even where the rest wait, and finds out whether they still have to. */
+const goAt = async (site: Site, siteName: string, { attempt, delivery, early }: Taken, wanted: boolean): Promise<void> => {
   const { tenant } = site
   const database = await db()
   const is = (to: Parameters<typeof moveTo>[2], act?: Act) => moved(attempt, delivery, to, act)
   /** Somebody is there waiting for it, with nothing else to do: a code, sent as they asked for it. */
-  const isAwaited = wanted && delivery.censored && delivery.category === 'AtOnce'
+  const isAwaited = wanted && !early && delivery.censored && delivery.category === 'AtOnce'
   /** It is no fault of its own. But a code that does not go within a minute is said not to have gone, for its app to tell them so, and is not sent after that. */
   const later = (ms: number) => (isAwaited && ms > MINUTE_MS ? is({ phase: 'Failed', reason: 'NotReached' }, 'failed') : is({ phase: 'Waiting', nextTryAt: new Date(Date.now() + ms) }))
 
@@ -128,6 +132,20 @@ const goAt = async (site: Site, siteName: string, attempt: Attempt, delivery: De
       return 'Unavailable'
     }
   }
+  if (early && delivery.sendAt) {
+    const { account, sendAt } = delivery
+    const [untilAsked, untilItGoes] = [Math.max(0, ...contactsHeld.map(({ forMs }) => forMs)), sendAt.getTime() - Date.now()]
+    if (account && untilAsked > 0 && !wanted) return later(Math.min(untilAsked, untilItGoes))
+    const found = account ? await look(account) : undefined
+    // It is no fault of its own, and there is time: it is asked again, uncounted, until it is due.
+    if (found === 'Unavailable') return later(Math.min(HELD_FOR_MS.Contacts, untilItGoes))
+    if (found === 'NoAccount' || found === 'NotAllowed') return is({ phase: 'Failed', reason: found }, 'failed')
+    if (await isLeftToThem(attempt, delivery, { early })) return
+    // Unless a digest on paper brings it, which is asked about once more as it is due.
+    if (account && !found?.email && !(await isForPaper(attempt, delivery))) return is({ phase: 'Failed', reason: 'NoAddress' }, 'failed')
+    return is({ phase: 'Waiting', nextTryAt: sendAt })
+  }
+
   // Whether its app may write to them at all is found out as it comes, and not when their digest is due. Where that cannot be asked now, the digest asks. Not of what they turned off: they are shown who had something sent to them, and nothing was.
   let known: Contact | 'NoAccount' | 'NotAllowed' | 'Unavailable' | undefined
   if (delivery.account && delivery.recipientName === null && (delivery.category === 'CanWait' || delivery.category === 'Required') && contactsHeld.every(({ forMs }) => forMs === 0) && !(await isUnwanted(delivery))) known = await look(delivery.account)
@@ -226,16 +244,26 @@ const ofOurs = (): SQL => {
   return only === undefined ? isOurs : sql`${attempts.tenant} = ${only} and ${isOurs}`
 }
 
-/** The next that is due, for whoever asks first: what is for one person before what is for many. One that was taken before, and never put down, has been tried once more. */
-const take = async ({ email = true, only }: { email?: boolean; only?: Pick<Delivery, 'tenant' | 'id'> } = {}) => {
+/** Whether something is an email that waits for its time. */
+const isBeforeItsTime = sql<boolean>`(${attempts.method} = 'Email' and coalesce((select send_at from ${deliveries} where ${deliveries.tenant} = ${attempts.tenant} and ${deliveries.id} = ${attempts.deliveryId}) > now(), false))`
+
+interface Taken {
+  attempt: Attempt
+  delivery: Delivery
+  /** Whether it was before its time as it was taken up: then it does not go, however long this takes. */
+  early: boolean
+}
+
+/** The next that is due, for whoever asks first: what is for one person before what is for many. Without `email`, only what is not to be sent now. One that was taken before, and never put down, has been tried once more. */
+const take = async ({ email = true, only }: { email?: boolean; only?: Pick<Delivery, 'tenant' | 'id'> } = {}): Promise<Taken | undefined> => {
   const database = await db()
   const {
     rows: [one],
-  } = await database.execute<{ tenant: string; id: string }>(sql`
+  } = await database.execute<{ tenant: string; id: string; early: boolean }>(sql`
     with due as materialized (
       select tenant, id from ${attempts}
       where next_try_at <= now() and phase in ('Waiting', 'Sending')
-        ${email ? sql`` : sql`and method <> 'Email'`}
+        ${email ? sql`` : sql`and (method <> 'Email' or ${isBeforeItsTime})`}
         ${only ? sql`and tenant = ${only.tenant} and delivery_id = ${only.id}` : sql``}
         and ${ofOurs()}
       order by bulk, next_try_at limit 1 for update skip locked
@@ -243,20 +271,22 @@ const take = async ({ email = true, only }: { email?: boolean; only?: Pick<Deliv
     update ${attempts} set phase = 'Sending', next_try_at = now() + ${GIVEN_UP_AFTER}::interval, updated_at = now(),
       tries = tries + case when phase = 'Sending' then 1 else 0 end
     from due where ${attempts.tenant} = due.tenant and ${attempts.id} = due.id
-    returning ${attempts.tenant} as tenant, ${attempts.id} as id`)
+    returning ${attempts.tenant} as tenant, ${attempts.id} as id, ${isBeforeItsTime} as early`)
   if (!one) return undefined
-  const [{ attempt, delivery, mailing }] = await database
-    .select({ attempt: attempts, delivery: deliveries, mailing: mailings })
+  const [{ attempt, delivery, mailing, early }] = await database
+    .select({ attempt: attempts, delivery: deliveries, mailing: mailings, early: isBeforeItsTime })
     .from(attempts)
     .innerJoin(deliveries, and(eq(deliveries.tenant, attempts.tenant), eq(deliveries.id, attempts.deliveryId)))
     .leftJoin(mailings, and(eq(mailings.tenant, deliveries.tenant), eq(mailings.id, deliveries.mailingId)))
     .where(ofAttempt(one))
-  return { attempt, delivery: whole(delivery, mailing) }
+  // Or since: it was given another time just as it was due.
+  return { attempt, delivery: whole(delivery, mailing), early: one.early || early }
 }
 
-const seeTo = async (site: Site, siteName: string, { attempt, delivery }: { attempt: Attempt; delivery: Delivery }, wanted = false): Promise<void> => {
+const seeTo = async (site: Site, siteName: string, taken: Taken, wanted = false): Promise<void> => {
+  const { attempt, delivery } = taken
   try {
-    await goAt(site, siteName, attempt, delivery, wanted)
+    await goAt(site, siteName, taken, wanted)
   } catch (error) {
     logError(`[delivery] ${attempt.deliveryId} could not be seen to`, error)
     // Its files could not be read, say. Where not even that can be written down, its turn comes again all the same: see GIVEN_UP_AFTER.
@@ -340,7 +370,7 @@ export const workThrough = async (site: Site | undefined, nameOf: (site: Site) =
 /** Longer than this without an answer is more than a hiccup. */
 const HICCUP_MS = 10 * MINUTE_MS
 
-/** What keeps a site's email from going out, for whoever looks after it, and how many wait. */
+/** What keeps a site's email from going out, for whoever looks after it, and how many wait for that. */
 export const heldUp = async (site: Site): Promise<{ why: HeldFor; waiting: number } | undefined> => {
   const [carrier, pattern] = [carrierAt(site), patternAt(site)]
   if (!carrier || !pattern) return undefined
@@ -351,6 +381,6 @@ export const heldUp = async (site: Site): Promise<{ why: HeldFor; waiting: numbe
   const [{ waiting }] = await (await db())
     .select({ waiting: count() })
     .from(attempts)
-    .where(and(eq(attempts.tenant, site.tenant), isNotNull(attempts.nextTryAt), inArray(attempts.phase, ['Waiting', 'Sending']), ofOurs()))
+    .where(and(eq(attempts.tenant, site.tenant), isNotNull(attempts.nextTryAt), inArray(attempts.phase, ['Waiting', 'Sending']), not(isBeforeItsTime), ofOurs()))
   return waiting > 0 ? { why: held[0].why, waiting } : undefined
 }

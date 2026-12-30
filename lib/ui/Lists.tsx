@@ -3,7 +3,9 @@ import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flag
 import type { Listed } from '@fairgarden/delivery/lib/deliveries'
 import type { ListedIncoming } from '@fairgarden/delivery/lib/incoming'
 import type { ListedMailing } from '@fairgarden/delivery/lib/mailings'
+import { isEarly } from '@fairgarden/delivery/lib/send-at'
 import { Row, Rows } from './Rows'
+import { GoesOut, whenDue } from './Timed'
 import { METHOD, PhaseBadge, reasonIn } from './Ways'
 
 /** What each app is called, by the name it is known to the id service by. */
@@ -27,7 +29,7 @@ export async function DeliveryRows({ items, apps }: { items: readonly Listed[]; 
           title={<bdi>{subject}</bdi>}
           meta={
             <>
-              <PhaseBadge of={{ ...rest, method }} /> {METHOD[method]} · <Day on={createdAt} />
+              <PhaseBadge of={{ ...rest, method }} /> {METHOD[method]} {whenDue({ ...rest, method }) ?? <>· <Day on={createdAt} /></>}
             </>
           }
         >
@@ -52,7 +54,7 @@ export const DigestRows = ({ items }: { items: readonly Listed[] }) => (
 /** What went to many people at once. */
 export const MailingRows = ({ items, apps }: { items: readonly ListedMailing[]; apps: AppNames }) => (
   <Rows>
-    {items.map(({ id, subject, service, createdAt, total, waiting, failed }) => (
+    {items.map(({ id, subject, service, createdAt, sendAt, timeZone, total, waiting, failed }) => (
       <Row
         key={id}
         href={`/mailings/${id}`}
@@ -73,7 +75,7 @@ export const MailingRows = ({ items, apps }: { items: readonly ListedMailing[]; 
                 </Badge>{' '}
               </>
             ) : null}
-            <Day on={createdAt} />
+            {sendAt && isEarly({ sendAt }) && waiting > 0 ? <GoesOut sendAt={sendAt} timeZone={timeZone} /> : <Day on={createdAt} />}
           </>
         }
       >
@@ -83,14 +85,18 @@ export const MailingRows = ({ items, apps }: { items: readonly ListedMailing[]; 
   </Rows>
 )
 
-/** Some of the people one mailing was for, and why it did not reach them: it says the same to all. */
+/** Some of the people one mailing is for, and why it did not reach them, or by when theirs is to be mailed: it says the same to all. */
 export const PeopleRows = ({ items }: { items: readonly Listed[] }) => (
   <Rows>
-    {items.map(({ id, recipientName, reason, method }) => (
-      <Row key={id} href={`/deliveries/${id}`} title={recipientName ? <bdi>{recipientName}</bdi> : <Locale.Somebody />} meta={METHOD[method]}>
-        {reason ? reasonIn(reason, method) : null}
-      </Row>
-    ))}
+    {items.map(({ id, recipientName, reason, method, ...rest }) => {
+      // When their email goes is over all of them.
+      const due = method === 'Email' ? null : whenDue({ ...rest, method })
+      return (
+        <Row key={id} href={`/deliveries/${id}`} title={recipientName ? <bdi>{recipientName}</bdi> : <Locale.Somebody />} meta={<>{METHOD[method]} {due}</>}>
+          {reason ? reasonIn(reason, method) : null}
+        </Row>
+      )
+    })}
   </Rows>
 )
 

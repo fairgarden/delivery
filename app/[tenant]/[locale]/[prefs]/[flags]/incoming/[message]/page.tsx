@@ -28,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /** One message that came in: what it says, what came with it, and which app it is for. */
 export default async function MessagePage({ params, searchParams }: Props) {
   const { message: id } = await params
-  const { site, place, sub } = await overseerOf(params, `/incoming/${encodeURIComponent(id)}`)
+  const { site, place, sub } = await overseerOf(params, `/incoming/${encodeURIComponent(id)}`, searchParams)
   const message = await findIncoming(site.tenant, id)
   if (!message) notFound()
   const [, answered, apps, title, { said }, somebody] = await Promise.all([

@@ -16,7 +16,7 @@ export const GET = () =>
     groupVersion: 'delivery.fairgarden.org/v1alpha1',
     resources: [
       resource('deliveries', 'delivery', 'Delivery', ['create', 'get']),
-      resource('mailings', 'mailing', 'Mailing', ['create', 'get']),
+      resource('mailings', 'mailing', 'Mailing', ['create', 'delete', 'get', 'patch']),
       resource('mailings/deliveries', '', 'Delivery', ['list']),
       resource('incomingmessages', 'incomingmessage', 'IncomingMessage', ['get', 'list']),
       { ...resource('policydeliveries', 'policydelivery', 'PolicyDelivery', ['create']), group: 'policy.fairgarden.org' },

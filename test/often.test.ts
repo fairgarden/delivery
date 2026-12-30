@@ -3,7 +3,7 @@ import { asKept, groupKey, nextDigest, oftenOf, planFor, UNTOLD, type Choices, t
 
 const at = (iso: string) => new Date(iso)
 const short = { title: 'Spring planting', summary: 'Bring gloves.', url: 'https://garden.example/planting' }
-const item = (more: Partial<Item> = {}): Item => ({ category: 'CanWait', fromName: null, tags: [], inShort: short, readBy: null, expiresAt: null, censored: false, ...more })
+const item = (more: Partial<Item> = {}): Item => ({ category: 'CanWait', fromName: null, tags: [], inShort: short, readBy: null, expiresAt: null, provenUntil: null, censored: false, ...more })
 const choices = (more: Partial<Choices> = {}): Choices => ({ ...UNTOLD, ...more })
 /** A Wednesday. */
 const now = at('2027-01-13T10:00:00Z')
@@ -90,6 +90,18 @@ describe('what becomes of something', () => {
     // From somebody they would rather not hear from: with the rest, and not left out.
     expect(plan({ ...required, fromName: 'Board' }, choices({ groups: [{ name: 'Board', often: 'Never' }] }))).toMatchObject({ go: 'in-digest' })
     expect(plan({ ...required, expiresAt: at('2027-01-17T00:00:00Z') }, UNTOLD)).toEqual({ go: 'now' })
+  })
+
+  it('is by itself where what its app signed runs out before a digest would be with them', () => {
+    const required = (provenUntil: string) => item({ category: 'Required', readBy: at('2027-06-01T00:00:00Z'), provenUntil: at(provenUntil) })
+    expect(plan(required('2027-01-18T12:00:00Z'), UNTOLD)).toEqual({ go: 'now' })
+    expect(plan(required('2027-01-18T14:00:00Z'), UNTOLD)).toMatchObject({ go: 'in-digest' })
+    // A letter is some days on somebody's desk and in the post, and only its envelope asks where they are.
+    const who = asKept(choices({ method: 'Mail' }))
+    expect(plan(required('2027-02-08T12:00:00Z'), who, true)).toEqual({ go: 'on-paper' })
+    expect(plan(required('2027-02-08T14:00:00Z'), who, true)).toEqual({ go: 'in-digest', at: at('2027-02-01T13:00:00Z') })
+    // News goes along with whatever else there is.
+    expect(plan(item({ provenUntil: at('2027-01-14T00:00:00Z') }), UNTOLD)).toMatchObject({ go: 'in-digest' })
   })
 
   it('is on paper, for whoever has that, and in time for the post', () => {
