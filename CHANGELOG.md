@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
 ## 0.1.0-alpha.2
 
 - An app can say when something is to go, in `sendAt`, up to 40 days ahead. Its emails wait for that, and whoever is to have it on paper has a letter to print and mail right away. The mailing says when it goes, and how many letters there are to print, and how many are mailed ([#5](https://github.com/fairgarden/delivery/pull/5))
