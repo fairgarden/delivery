@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetWhatWasLeft } from './helpers/after'
+import { forgetWhatWasLeft, whatWasLeft } from './helpers/after'
 import { useDatabase } from './helpers/database'
 import { fresh, type Service } from './helpers/fresh'
 import { TENANT, useWorld } from './helpers/world'
@@ -341,6 +341,79 @@ describe('what an app signed for something in a digest', () => {
   })
 })
 
+describe('with nothing left to look somebody up with', () => {
+  /** What an app signed for each of them has run out, whether or not anybody has let go of it yet; and a schedule calls. */
+  const runsOut = async (isLetGo = true) => {
+    await database.pool.query("update delivery_deliveries set proof_expires_at = now() - interval '1 minute' where proof is not null")
+    if (isLetGo) await service.forgetProofs(await service.db())
+    service.seeToTheRest(service.siteOf(TENANT))
+    await whatWasLeft()
+  }
+  const asked = async (id: string) => (await (await service.describeRequest(await world.signed('GET', `deliveries/${id}`), segment, id)).json()).status
+  const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString()
+  const required = { category: 'Required', digest: news.digest, readBy: inDays(80) }
+  const paper = (account: string) => service.saveChoices(TENANT, account, account, { often: 'Monthly', method: 'Mail', groups: [], tags: [] })
+  const digested = async () => {
+    await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held' and digest_id is null")
+    await service.gather(TENANT)
+  }
+  beforeEach(() => service.savePaperDigests(TENANT, 'ana', true))
+
+  it.each([true, false])('nothing is held that can’t go any more, whatever it waits for (let go of: %s)', async (isLetGo) => {
+    // Nothing is set up to send email with, so each waits for that.
+    await start({ FG_DELIVERY_MOCK_EMAIL: undefined })
+    try {
+      await paper('rosa')
+      // In a digest that nobody has mailed, in one that no provider has taken, and in none yet; a letter; and emails that wait for their time, and for nothing else.
+      const all = [await made(required), await made({ ...required, recipient: { account: 'luis' } })]
+      await digested()
+      await service.work(TENANT)
+      all.push(await made({ ...required, recipient: { account: 'luis' } }), await made({ method: 'Mail' }), await made({ method: 'CertifiedMail' }), await made({ sendAt: inDays(3) }), await made())
+      for (const id of all) expect(await asked(id)).toMatchObject({ phase: 'Waiting' })
+      expect((await database.pool.query("select method, phase from delivery_deliveries where category = 'Digest' order by method")).rows).toEqual([{ method: 'Email', phase: 'Waiting' }, { method: 'Mail', phase: 'Waiting' }])
+      await database.pool.query("update delivery_deliveries set held_until = now() where phase = 'Held' and digest_id is null")
+      await runsOut(isLetGo)
+      await runsOut(isLetGo)
+      for (const id of all) expect(await asked(id)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+      expect((await database.pool.query("select phase from delivery_deliveries where phase in ('Waiting', 'Sending', 'Held')")).rows).toEqual([])
+    } finally {
+      await start()
+    }
+  })
+
+  it('is for somebody to see to: that did not arrive, a digest as one', async () => {
+    await paper('rosa')
+    const [within, letter] = [await made(required), await made({ method: 'Mail' })]
+    await digested()
+    await service.work(TENANT)
+    expect((await service.toDo(TENANT)).toMail).toHaveLength(2)
+    await runsOut()
+    const { toMail, failed } = await service.toDo(TENANT)
+    expect([toMail, failed.length, failed.map(({ id }) => id).includes(letter), failed.map(({ id }) => id).includes(within)]).toEqual([[], 2, true, false])
+    expect((await service.findDelivery(TENANT, letter))!.events.map(({ act }) => act)).toEqual(['received', 'failed'])
+    expect(await service.addressNow(service.siteOf(TENANT), letter, 'secretary')).toBe('not-allowed')
+  })
+
+  it('is no reason for what somebody brings, nor for a letter that has its address on it', async () => {
+    const [brought, addressed] = [await made({ method: 'InPerson' }), await made({ method: 'Mail' })]
+    await service.addressNow(service.siteOf(TENANT), addressed, 'secretary')
+    await runsOut()
+    expect([(await asked(brought)).phase, (await asked(addressed)).phase]).toEqual(['Waiting', 'Waiting'])
+    await service.mailed(TENANT, addressed, 'secretary', { on: '2027-01-13', tracking: null })
+  })
+
+  it('may have been mailed all the same, where there was a letter to mail', async () => {
+    const letter = await made({ method: 'Mail' })
+    await runsOut()
+    await service.mailed(TENANT, letter, 'secretary', { on: '2027-01-13', tracking: null })
+    expect(await rowOf(letter)).toMatchObject({ phase: 'Sent' })
+    world.allows = false
+    const never = await made({ method: 'Mail' })
+    expect(await rowOf(never)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed' })
+    await expect(service.mailed(TENANT, never, 'secretary', { on: '2027-01-13', tracking: null })).rejects.toThrow(service.MovedOn)
+  })
+})
+
 describe('where people are', () => {
   it('is kept nowhere: not of an email, nor a letter, nor a digest', async () => {
     await made()
@@ -434,7 +507,7 @@ describe('what an app signed is let go', () => {
     expect([service.couldGoAgain(over), service.canGoAgain(over)]).toEqual([true, false])
     await expect(service.sendAgain(TENANT, id, 'secretary', 'InPerson')).rejects.toThrow()
     await swept()
-    expect(await rowOf(id)).toMatchObject({ phase: 'Waiting', proof: null })
+    expect(await rowOf(id)).toMatchObject({ phase: 'Failed', reason: 'NotAllowed', proof: null })
   })
 
   it('but not as a letter is sent another way', async () => {

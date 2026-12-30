@@ -74,8 +74,76 @@ export interface Messages {
     at: Date | DateValue
   }>
   /**
+   * When what waits for a time goes, or went.
+   *
    * ```ftl
-   * said-stopped = Nobody else is sent it
+   * fact-set-for = Set for
+   * ```
+   */
+  FactSetFor: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-now = The emails are on their way.
+   * ```
+   */
+  SaidNow: Message<Record<never, never>>
+  /**
+   * In place of that, where each of them waits for a digest, by how whoever it is for likes to hear from the organization.
+   *
+   * ```ftl
+   * said-in-digests = It goes with each person's digest now.
+   * ```
+   */
+  SaidInDigests: Message<Record<never, never>>
+  /**
+   * Under either: how many of them still wait for that.
+   * Variables:
+   *   $count (Number) - How many.
+   *   $until (Date) - The day of the last of those digests.
+   *
+   * ```ftl
+   * wait-for-digests =
+   *     { $count ->
+   *         [one] { $count } email waits for that person's digest, until { DATETIME($until, weekday: "long", month: "long", day: "numeric") }.
+   *        *[other] { $count } emails wait for each person's digest, the last until { DATETIME($until, weekday: "long", month: "long", day: "numeric") }.
+   *     }
+   * ```
+   */
+  WaitForDigests: Message<{
+    /**
+     * How many.
+     */
+    count: number | NumberValue
+    /**
+     * The day of the last of those digests.
+     */
+    until: Date | DateValue
+  }>
+  /**
+   * Somebody pressed Send It Now, and its time had come before that.
+   *
+   * ```ftl
+   * said-had-gone = Its time had come already.
+   * ```
+   */
+  SaidHadGone: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-had-gone-note = How far along it is, is below.
+   * ```
+   */
+  SaidHadGoneNote: Message<Record<never, never>>
+  /**
+   * The same, where that is still to come, and nobody waits for an email.
+   *
+   * ```ftl
+   * said-no-emails = No email waits for its time any more.
+   * ```
+   */
+  SaidNoEmails: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * said-stopped = Nobody else is sent it.
    * ```
    */
   SaidStopped: Message<Record<never, never>>
@@ -99,7 +167,7 @@ export interface Messages {
   SaidCancelled: Message<Record<never, never>>
   /**
    * ```ftl
-   * said-moved-on = There was nothing left to do that with
+   * said-moved-on = There was nothing left to do that with.
    * ```
    */
   SaidMovedOn: Message<Record<never, never>>
@@ -109,6 +177,272 @@ export interface Messages {
    * ```
    */
   SaidMovedOnNote: Message<Record<never, never>>
+  /**
+   * How many of those it is for get it on paper: their letters are there from the start.
+   * Variables:
+   *   $toPrint (Number) - How many letters nobody has mailed yet.
+   *   $mailed (Number) - How many somebody has.
+   *
+   * ```ftl
+   * letters-so-far =
+   *     { $mailed ->
+   *         [0]
+   *             { $toPrint ->
+   *                 [0] No letters to print.
+   *                 [one] { $toPrint } letter to print.
+   *                *[other] { $toPrint } letters to print.
+   *             }
+   *        *[other]
+   *             { $toPrint ->
+   *                 [0] No letters to print, { $mailed } mailed.
+   *                 [one] { $toPrint } letter to print, { $mailed } mailed.
+   *                *[other] { $toPrint } letters to print, { $mailed } mailed.
+   *             }
+   *     }
+   * ```
+   */
+  LettersSoFar: Message<{
+    /**
+     * How many somebody has.
+     */
+    mailed: number | NumberValue
+    /**
+     * How many letters nobody has mailed yet.
+     */
+    toPrint: number | NumberValue
+  }>
+  /**
+   * After that, in the same line.
+   * Variables:
+   *   $count (Number) - How many emails.
+   *
+   * ```ftl
+   * emails-wait =
+   *     { $count ->
+   *         [one] { $count } email waits until then.
+   *        *[other] { $count } emails wait until then.
+   *     }
+   * ```
+   */
+  EmailsWait: Message<{
+    /**
+     * How many emails.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * ```ftl
+   * early-note = Send It Now sends the emails at once, and leaves the letters to be mailed. Stop takes back the emails, and the letters that nobody has mailed. Neither can be undone.
+   * ```
+   */
+  EarlyNote: Message<Record<never, never>>
+  /**
+   * The same, where nobody has a letter that is not mailed.
+   *
+   * ```ftl
+   * early-note-emails = Send It Now sends the emails at once. Stop takes them back. Neither can be undone.
+   * ```
+   */
+  EarlyNoteEmails: Message<Record<never, never>>
+  /**
+   * The same, where nobody has an email.
+   *
+   * ```ftl
+   * early-note-letters = Stop takes back the letters that nobody has mailed. It can't be undone.
+   * ```
+   */
+  EarlyNoteLetters: Message<Record<never, never>>
+  /**
+   * The same, where some of the emails would wait for a digest, by how whoever it is for likes to hear from the organization.
+   * Variables:
+   *   $now (Number) - How many emails would go at once.
+   *   $until (Date) - The day of the last of those digests.
+   *
+   * ```ftl
+   * early-note-digests =
+   *     { $now ->
+   *         [0] Send It Now sends nothing at once: the emails wait for each person's digest, the last until { DATETIME($until, weekday: "long", month: "long", day: "numeric") }.
+   *         [one] Send It Now sends { $now } email at once. The rest wait for each person's digest, the last until { DATETIME($until, weekday: "long", month: "long", day: "numeric") }.
+   *        *[other] Send It Now sends { $now } emails at once. The rest wait for each person's digest, the last until { DATETIME($until, weekday: "long", month: "long", day: "numeric") }.
+   *     } Stop takes back the emails, and the letters that nobody has mailed. Neither can be undone.
+   * ```
+   */
+  EarlyNoteDigests: Message<{
+    /**
+     * How many emails would go at once.
+     */
+    now: number | NumberValue
+    /**
+     * The day of the last of those digests.
+     */
+    until: Date | DateValue
+  }>
+  /**
+   * The same, of one email alone: whether that would wait for a digest is not said, as it is known then whose.
+   * Variables:
+   *   $letters (Number) - How many letters nobody has mailed yet.
+   *
+   * ```ftl
+   * early-note-or-digest =
+   *     Send It Now sends the email at once, or with their digest if that is how they like to have it. { $letters ->
+   *         [0] Stop takes it back.
+   *        *[other] Stop takes it back, and the letters that nobody has mailed.
+   *     } Neither can be undone.
+   * ```
+   */
+  EarlyNoteOrDigest: Message<{
+    /**
+     * How many letters nobody has mailed yet.
+     */
+    letters: number | NumberValue
+  }>
+  /**
+   * What is asked before either.
+   * Variables:
+   *   $count (Number) - How many emails.
+   *
+   * ```ftl
+   * send-now-about =
+   *     { $count ->
+   *         [one] { $count } email goes out at once, and can't be taken back.
+   *        *[other] { $count } emails go out at once, and can't be taken back.
+   *     }
+   * ```
+   */
+  SendNowAbout: Message<{
+    /**
+     * How many emails.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * After that, where there are any.
+   *
+   * ```ftl
+   * send-now-letters = The letters are still to be mailed.
+   * ```
+   */
+  SendNowLetters: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $count (Number) - How many emails.
+   *
+   * ```ftl
+   * send-now-yes =
+   *     { $count ->
+   *         [one] Send { $count } Email
+   *        *[other] Send { $count } Emails
+   *     }
+   * ```
+   */
+  SendNowYes: Message<{
+    /**
+     * How many emails.
+     */
+    count: number | NumberValue
+  }>
+  /**
+   * In place of that, where each of them waits for a digest.
+   *
+   * ```ftl
+   * send-now-digests = Send It With Their Digest
+   * ```
+   */
+  SendNowDigests: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * stop-about = Whoever it has not gone to does not get it, by email or by mail. For them to have it after all, its app has to ask for it again.
+   * ```
+   */
+  StopAbout: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * letters-to-print = Letters to print
+   * ```
+   */
+  LettersToPrint: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * who-by-email = Who gets it by email
+   * ```
+   */
+  WhoByEmail: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * who-by-email-note = Would somebody rather have a letter? Open theirs, and mail it to them instead. It is here to print at once.
+   * ```
+   */
+  WhoByEmailNote: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * find = Find somebody by name
+   * ```
+   */
+  Find: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * find-button = Find
+   * ```
+   */
+  FindButton: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $what (String) - What was typed.
+   *
+   * ```ftl
+   * nobody-found = Nobody called “{ $what }” waits for it by email.
+   * ```
+   */
+  NobodyFound: Message<{
+    /**
+     * What was typed.
+     */
+    what: string
+  }>
+  /**
+   * ```ftl
+   * taken-back = It was taken back.
+   * ```
+   */
+  TakenBack: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * taken-back-note = It goes to nobody.
+   * ```
+   */
+  TakenBackNote: Message<Record<never, never>>
+  /**
+   * Where it had gone to some of them.
+   *
+   * ```ftl
+   * rest-taken-back = The rest was taken back.
+   * ```
+   */
+  RestTakenBack: Message<Record<never, never>>
+  /**
+   * ```ftl
+   * rest-taken-back-note = Whoever it had gone to by then keeps it.
+   * ```
+   */
+  RestTakenBackNote: Message<Record<never, never>>
+  /**
+   * Variables:
+   *   $count (Number) - How many letters somebody printed that were not mailed.
+   *
+   * ```ftl
+   * printed-in-vain =
+   *     { $count ->
+   *         [one] One of its letters is printed. Don't mail it.
+   *        *[other] { $count } of its letters are printed. Don't mail them.
+   *     }
+   * ```
+   */
+  PrintedInVain: Message<{
+    /**
+     * How many letters somebody printed that were not mailed.
+     */
+    count: number | NumberValue
+  }>
   /**
    * ```ftl
    * waiting-note = It goes to the rest by itself, a few at a time.
@@ -121,6 +455,14 @@ export interface Messages {
    * ```
    */
   UpToThemNote: Message<Record<never, never>>
+  /**
+   * The same, of what every member has to know: nobody can do without it.
+   *
+   * ```ftl
+   * up-to-them-required = It waits for the day each of them hears from you: once a week, or once a month.
+   * ```
+   */
+  UpToThemRequired: Message<Record<never, never>>
   /**
    * ```ftl
    * stop = Send No More

@@ -3,6 +3,8 @@ import { saysNoReply } from './address-pattern.ts'
 import { has } from './censor.ts'
 import { addressesIn, MOST_DIGEST_HTML, readDigestHtml } from './digest-html.ts'
 import { holesIn, VALUE_NAME } from './fill.ts'
+import { DIGEST_DAYS } from './proofs.ts'
+import { isTimeZone } from './send-at.ts'
 
 /**
  * What this service's API takes and says, as the other services' do:
@@ -81,6 +83,19 @@ const Category = z.enum(['AtOnce', 'CanWait', 'Required']).default('AtOnce').met
 })
 const ReadBy = z.iso.datetime({ offset: true }).optional().meta({ description: 'By when they are to have it, with `Required`: a digest before then may bring it. Without one it goes on its own.' })
 
+const SendAt = z.iso.datetime({ offset: true })
+const tooFarAhead = (sendAt: string): boolean => Date.parse(sendAt) > Date.now() + DIGEST_DAYS * 24 * 60 * 60_000
+const TOO_FAR_AHEAD = `That is more than ${DIGEST_DAYS} days ahead.`
+const Scheduled = SendAt.optional().meta({
+  description: `When it is to go, where that is not at once: up to ${DIGEST_DAYS} days ahead, and before \`readBy\` and \`expiresAt\`. Not with \`CanWait\`. No email goes before then, and each goes within minutes of it. A letter, for whoever would rather have it on paper, is there to print as soon as this is taken, and to be mailed by that day at the latest. A time that has passed is now.`,
+})
+const TimeZone = z
+  .string()
+  .max(64)
+  .refine(isTimeZone, 'A time zone by its name: America/New_York')
+  .optional()
+  .meta({ description: 'Whose time `sendAt` is: `America/New_York`. It is what the pages here say it in, and by which day a letter is to be mailed. Without one they say it in UTC.' })
+
 /** One line, or a sentence or two with no lines in it. */
 const Line = (most: number) => z.string().trim().min(1).max(most).regex(/^[^\r\n]*$/, 'It is one line, with none in it.')
 
@@ -120,8 +135,8 @@ const inDigest = (url: z.ZodType<string>, own = '') =>
     })
 
 /** What can be left to how somebody likes to hear from the organization, and what goes with that. */
-const leftToThem = <Spec extends { category: 'AtOnce' | 'CanWait' | 'Required'; digest?: unknown; readBy?: string; unsubscribe?: string; files: readonly unknown[] }>(spec: Spec, issue: (path: string, message: string) => void): void => {
-  const { category, digest, readBy, unsubscribe, files } = spec
+const leftToThem = <Spec extends { category: 'AtOnce' | 'CanWait' | 'Required'; digest?: unknown; readBy?: string; sendAt?: string; timeZone?: string; expiresAt?: string; unsubscribe?: string; files: readonly unknown[] }>(spec: Spec, issue: (path: string, message: string) => void): void => {
+  const { category, digest, readBy, sendAt, timeZone, expiresAt, unsubscribe, files } = spec
   if (category === 'AtOnce' && digest) issue('digest', 'What goes at once is in no digest: say whether it CanWait or is Required.')
   if (category === 'CanWait' && !digest) issue('digest', 'Say what a digest is to have of it: most people get what can wait in one.')
   if (readBy && category !== 'Required') issue('readBy', 'Only what is Required is to be had by a day. For news that is of no more use after one, give expiresAt.')
@@ -129,6 +144,11 @@ const leftToThem = <Spec extends { category: 'AtOnce' | 'CanWait' | 'Required'; 
   if (category === 'CanWait' && unsubscribe) issue('unsubscribe', 'Leave it out: how to get news less often, or not at all, is put in each email here, and no app is told who did.')
   if (category === 'Required' && unsubscribe) issue('unsubscribe', 'Nobody can choose not to have what every member is to have.')
   if (digest && files.length > 0) issue('files', 'A digest has no files with it: put them where digest.url goes.')
+  if (timeZone && !sendAt) issue('timeZone', 'It says whose time sendAt is, and there is none.')
+  if (!sendAt) return
+  if (category === 'CanWait') issue('sendAt', 'News has no time of its own: it goes when each person likes to hear from the organization.')
+  if (tooFarAhead(sendAt)) issue('sendAt', TOO_FAR_AHEAD)
+  for (const [name, by] of Object.entries({ readBy, expiresAt })) if (by && Date.parse(sendAt) >= Date.parse(by)) issue('sendAt', `It has to be before ${name}.`)
 }
 
 /** What several things are together by. In words, as whoever looks after deliveries reads it, and in the address of the page that has them. */
@@ -158,6 +178,8 @@ export const DeliverySpec = z
     category: Category,
     digest: inDigest(PageUrl).optional().meta({ description: 'The digest version of it: what somebody’s digest has, where they get one. Whoever gets each thing as it comes gets `html` and `text`. A digest on paper has the whole of `text`, as nobody can follow a link there.' }),
     readBy: ReadBy,
+    sendAt: Scheduled,
+    timeZone: TimeZone,
     campaign: Campaign,
     tags: Tags,
     expiresAt: z.iso.datetime({ offset: true }).optional().meta({ description: 'After this it is of no use, and is not sent. News that is over before somebody’s next digest is left out of it.' }),
@@ -208,6 +230,8 @@ export const MailingSpec = z.strictObject({
     .optional()
     .meta({ description: 'The digest version of it, as for a Delivery.' }),
   readBy: ReadBy,
+  sendAt: Scheduled,
+  timeZone: TimeZone,
   campaign: Campaign,
   tags: Tags,
   expiresAt: z.iso.datetime({ offset: true }).optional().meta({ description: 'Whoever it has not gone to by then is not sent it.' }),
@@ -224,6 +248,14 @@ export const MailingRequest = z.strictObject({
   kind: z.literal('Mailing').default('Mailing'),
   metadata: z.object({}).optional(),
   spec: MailingSpec,
+})
+
+/** What can be changed of one that is kept, while it waits for its time: when that is, and nothing else. */
+export const MailingChange = z.strictObject({
+  apiVersion: z.literal(API_VERSION).default(API_VERSION),
+  kind: z.literal('Mailing').default('Mailing'),
+  metadata: z.strictObject({ name: z.string().min(1).max(100).meta({ description: 'Which mailing it is, as the address has it: what is signed is this alone, so it says so too.' }) }),
+  spec: z.strictObject({ sendAt: SendAt.refine((sendAt) => !tooFarAhead(sendAt), TOO_FAR_AHEAD).meta({ description: `When it is to go now, as for a new one: up to ${DIGEST_DAYS} days ahead, and before its \`readBy\` and \`expiresAt\`. A time that has passed is now.` }) }),
 })
 
 export const DeliveryRequest = z.strictObject({

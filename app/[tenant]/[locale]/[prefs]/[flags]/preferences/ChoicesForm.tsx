@@ -1,15 +1,21 @@
 'use client'
 
-import { useId, type ReactNode } from 'react'
+import { startTransition, useActionState, useId, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@fairgarden/design/actions/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@fairgarden/design/disclosure/collapsible'
+import { Form, FormActions } from '@fairgarden/design/forms/form'
 import { Radio } from '@fairgarden/design/forms/radio'
 import { RadioGroup } from '@fairgarden/design/forms/radio-group'
 import type from '@fairgarden/design/utils/type.module.css'
+import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
 import { groupKey, type Choices } from '@fairgarden/delivery/lib/often'
 import type { Heard } from '@fairgarden/delivery/lib/preferences'
 import type { Choice, Often } from '@fairgarden/delivery/lib/schema'
-import { Note, Stack } from '@fairgarden/delivery/lib/ui/Page'
+import { orUnsent } from '@fairgarden/delivery/lib/ui/or-unsent'
+import { Note } from '@fairgarden/delivery/lib/ui/Page'
+import { useScripted } from '@fairgarden/delivery/lib/ui/scripted'
+import { NotThrough, type Again } from '@fairgarden/delivery/lib/ui/Unsent'
+import { STAYS, type Unsent } from '@fairgarden/delivery/lib/unsent'
 import styles from './choices.module.css'
 import { LocalePreferences } from './_locales'
 
@@ -82,6 +88,7 @@ export function ChoicesForm({
   named,
   paper,
   save,
+  again,
 }: {
   kept: Choices
   /** Those who have written to them, as each signs it, empty for the organization itself; and what about. */
@@ -90,56 +97,63 @@ export function ChoicesForm({
   named: string
   /** Whether it can be on paper. */
   paper: boolean
-  save: (form: FormData) => Promise<void>
+  save: (before: Unsent | null, form: FormData) => Promise<Unsent>
+  again: Again
 }) {
+  const scripted = useScripted()
+  const [why, dispatch, saving] = useActionState<Unsent | null, FormData>(scripted ? orUnsent<Unsent | null>(save, (why) => why) : save, null)
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (saving) return
+    const form = new FormData(event.currentTarget)
+    form.set(STAYS, '')
+    startTransition(() => dispatch(form))
+  }
   return (
-    <form action={save}>
-      <Stack>
-        <Question name="often" title={<LocalePreferences.HowOften />} value={kept.often} answers={OFTEN_ANSWERS} />
-        {paper ? (
-          <Question
-            name="method"
-            title={<LocalePreferences.How />}
-            value={kept.method}
-            answers={[
-              { value: 'Email', words: <LocalePreferences.ByEmail />, note: <LocalePreferences.ByEmailNote /> },
-              { value: 'Mail', words: <LocalePreferences.OnPaper />, note: <LocalePreferences.OnPaperNote /> },
-            ]}
-          />
-        ) : null}
-        <OfEach
-          title={<LocalePreferences.ByGroup />}
-          note={<LocalePreferences.ByGroupNote />}
-          names={heard.writers}
-          kept={kept.groups}
-          named="writer"
-          answer="group"
-          titleOf={(name) => (name ? <bdi>{name}</bdi> : <LocalePreferences.FromItself name={named} />)}
+    <Form action={dispatch} onSubmit={onSubmit} busy={saving}>
+      <Question name="often" title={<LocalePreferences.HowOften />} value={kept.often} answers={OFTEN_ANSWERS} />
+      {paper ? (
+        <Question
+          name="method"
+          title={<LocalePreferences.How />}
+          value={kept.method}
+          answers={[
+            { value: 'Email', words: <LocalePreferences.ByEmail />, note: <LocalePreferences.ByEmailNote /> },
+            { value: 'Mail', words: <LocalePreferences.OnPaper />, note: <LocalePreferences.OnPaperNote /> },
+          ]}
         />
-        <OfEach
-          title={<LocalePreferences.ByTopic />}
-          note={
-            <>
-              <LocalePreferences.ByTopicNote /> <LocalePreferences.MoreThanOne />
-            </>
-          }
-          names={heard.topics}
-          kept={kept.tags}
-          named="about"
-          answer="topic"
-          titleOf={(name) => <bdi>{name}</bdi>}
-        />
-        <Stack tight>
-          <Note>
-            <LocalePreferences.Always /> <LocalePreferences.LeftOut />
-          </Note>
-          <Stack row>
-            <Button type="submit" variant="solid" size="lg">
-              <LocalePreferences.Save />
-            </Button>
-          </Stack>
-        </Stack>
-      </Stack>
-    </form>
+      ) : null}
+      <OfEach
+        title={<LocalePreferences.ByGroup />}
+        note={<LocalePreferences.ByGroupNote />}
+        names={heard.writers}
+        kept={kept.groups}
+        named="writer"
+        answer="group"
+        titleOf={(name) => (name ? <bdi>{name}</bdi> : <LocalePreferences.FromItself name={named} />)}
+      />
+      <OfEach
+        title={<LocalePreferences.ByTopic />}
+        note={
+          <>
+            <LocalePreferences.ByTopicNote /> <LocalePreferences.MoreThanOne />
+          </>
+        }
+        names={heard.topics}
+        kept={kept.tags}
+        named="about"
+        answer="topic"
+        titleOf={(name) => <bdi>{name}</bdi>}
+      />
+      <Note>
+        <LocalePreferences.Always /> <LocalePreferences.LeftOut />
+      </Note>
+      {why ? <NotThrough why={why} again={again} /> : null}
+      <FormActions>
+        <Button type="submit" variant="solid" size="lg">
+          {saving ? <Locale.Saving /> : <LocalePreferences.Save />}
+        </Button>
+      </FormActions>
+    </Form>
   )
 }

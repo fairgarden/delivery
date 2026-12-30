@@ -16,7 +16,7 @@ const A_PAGE = 25
 
 /** What could wait, all together: one for each person. */
 export default async function DigestsPage({ params, searchParams }: PageProps & { searchParams: Promise<{ page?: string }> }) {
-  const { site } = await overseerOf(params, '/digests')
+  const { site } = await overseerOf(params, '/digests', searchParams)
   const count = await countDigests(site.tenant)
   const paging = pagingOf(await searchParams, A_PAGE, count)
   const items = await listedDigests(site.tenant, paging)

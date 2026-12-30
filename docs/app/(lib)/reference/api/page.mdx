@@ -10,6 +10,8 @@ An error is a `Status`, with a `code` and a `reason`.
 | `GET /deliveries/{name}` | What became of it |
 | `POST /mailings` | [Send the same to many people](/overview/mailings) |
 | `GET /mailings/{name}` | How many it has gone to, reached, and not |
+| `PATCH /mailings/{name}` | [Another time](/overview/mailings#another-time-or-not-at-all) for one that waits for its own |
+| `DELETE /mailings/{name}` | [Take back](/overview/mailings#another-time-or-not-at-all) what of it has not gone |
 | `GET /mailings/{name}/deliveries` | What became of each, a hundred at a time |
 | `GET /incomingmessages` | What people wrote to this app, fifty at a time |
 | `GET /incomingmessages/{name}` | One of them, with [what it says](/overview/incoming#giving-it-to-an-app) |
@@ -32,23 +34,28 @@ Beside it, for what is no FairGarden service:
 
 | `status.phase` | |
 | --- | --- |
-| `Waiting` | For a person, or [in the queue](/overview/queue) |
+| `Waiting` | For a person, for [its time](/overview/sending#at-a-time), or [in the queue](/overview/queue) |
 | `Sending` | On its way to the provider |
 | `Sent` | Out of the organization's hands |
 | `Delivered` | Something says that it arrived |
 | `Handled` | News, always: it is seen to [as each person likes](/overview/digests) |
 | `Failed` | It did not, by `status.reason` |
-| `Cancelled` | Somebody set it aside |
+| `Cancelled` | Somebody set it aside, or it was taken back |
+
+`status.method` is how it goes, which can be another way than its app asked for. Of what is
+`Required`, and of a mailing's, it is there once that has gone: until then it would say who
+has theirs on paper.
 
 | `status.reason` | |
 | --- | --- |
 | `NoAccount` | Nobody has that account |
 | `NoAddress` | They have no address for that way of going |
-| `NotAllowed` | The organization's documents do not let this app write to people that way, or [its proof](/overview/sending#showing-that-you-write-to-them) is no longer good |
+| `NotAllowed` | The organization's documents do not let this app write to people that way, or [its proof](/overview/sending#showing-that-you-write-to-them) is no longer good. What waits longer than that, for a person or a digest, fails so too |
 | `NotReached` | It was tried for three days, and nothing answered. A code that somebody waits for [is given a minute](/overview/queue#when-one-does-not-go) |
 | `Refused` | The provider would not take it for that address |
 | `Bounced`, `Returned` | It came back |
 | `Complained` | They have it, and marked it as junk |
 | `NotFound` | Nobody was there to take it |
 | `Expired` | Its `expiresAt` passed first |
+| `TakenBack` | It was `Cancelled` by [its app](/overview/mailings#another-time-or-not-at-all), or by whoever looks after deliveries before its time |
 | `Unreadable` | `FG_DELIVERY_SECRET` was changed before it was sent |

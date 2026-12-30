@@ -17,9 +17,10 @@ What people write back comes in here too, and goes on to the app it is for.
 
 What is still to go waits in Postgres, and a schedule works through it: something
 has to call `/api/webhooks/due` every few minutes, which `vercel.json` has Vercel
-do. An app can send the same to a whole mailing list, which stays its own. News
-waits for the day each person hears from the organization, and comes all
-together: they say how often, and no app is told.
+do. An app can send the same to a whole mailing list, which stays its own, and say
+when it is to go: letters are there to print meanwhile. News waits for the day
+each person hears from the organization, and comes all together: they say how
+often, and no app is told.
 
 ## Running it
 

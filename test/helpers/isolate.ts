@@ -11,8 +11,9 @@ import { afterAll } from 'vitest'
  */
 const dir = mkdtempSync(path.join(tmpdir(), 'fg-delivery-test-'))
 process.env.FG_DELIVERY_DATA_DIR = dir
-process.env.FG_DELIVERY_EMBEDDED_DATABASE_PORT = String(58000 + (process.pid % 1000))
+// Below the ports that connections are made from: one of those can have any port above 32767 for a moment.
+process.env.FG_DELIVERY_EMBEDDED_DATABASE_PORT = String(28000 + (process.pid % 1000))
 // Nor another file's S3, which goes when that file is done.
-process.env.FG_DELIVERY_EMBEDDED_S3_PORT = String(59000 + (process.pid % 1000))
+process.env.FG_DELIVERY_EMBEDDED_S3_PORT = String(29000 + (process.pid % 1000))
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))

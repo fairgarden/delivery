@@ -308,6 +308,18 @@ describe('what is due', () => {
     expect(await attemptOf(metadata.name)).toMatchObject({ phase: 'Sent' })
   })
 
+  it('is left to whoever has it now, too, who may be sending it', async () => {
+    const { metadata } = await (await service.takeRequest(await world.signed('POST', 'deliveries', { spec: { recipient: { account: 'rosa' }, ...letter, idempotencyKey: 'slower' } }), segment)).json()
+    await database.pool.query(`update delivery_attempts set phase = 'Waiting', next_try_at = now()`)
+    // It was given up on, and another has taken it, while the first waited for an answer: which is that nothing went.
+    answer = async () => {
+      await database.pool.query(`update delivery_attempts set next_try_at = now() + interval '3 minutes', tries = tries + 1`)
+      return says(500, 'application_error')()
+    }
+    await service.work(TENANT)
+    expect(await attemptOf(metadata.name)).toMatchObject({ phase: 'Sending', tries: 2 })
+  })
+
   it('goes to one person before it goes to many', async () => {
     await mailing(20)
     world.idAnswers = 503

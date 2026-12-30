@@ -236,7 +236,7 @@ describe('what every member is to have', () => {
   it('is first in a digest that is, and says when it has gone', async () => {
     await send(news)
     const { metadata, status, spec } = await send({ ...required, readBy: inDays(20) })
-    expect(status).toEqual({ phase: 'Waiting', method: 'Email' })
+    expect(status).toEqual({ phase: 'Waiting' })
     expect(spec).toMatchObject({ category: 'Required', readBy: expect.any(String) })
     await theDayComes()
     const [{ text }] = await mailbox()
@@ -351,6 +351,33 @@ describe('what every member is to have', () => {
     })
     const isHeldUpFor = (ago: string) => database.pool.query("update delivery_deliveries set created_at = now() - $1::interval where category = 'Digest'", [ago])
 
+    const isProvenFor = (interval: string, name: string) => database.pool.query('update delivery_deliveries set proof_expires_at = now() + $1::interval where id = $2', [interval, name])
+
+    it('goes by itself a day before there is nothing left to look them up with', async () => {
+      const name = await written()
+      await isHeldUp('3 hours')
+      await isProvenFor('26 hours', name)
+      expect(await service.letGoOfLate()).toBe(0)
+      await isProvenFor('23 hours', name)
+      expect(await service.letGoOfLate()).toBe(1)
+      await service.work(TENANT)
+      expect((await asked(name)).status).toMatchObject({ phase: 'Sent' })
+    })
+
+    it('goes by itself while there is, where that is over before somebody has had time to mail a letter', async () => {
+      await service.savePaperDigests(TENANT, 'ana', true)
+      await choose({ method: 'Mail' })
+      const name = (await send({ ...required, readBy: inDays(60) })).metadata.name
+      await isHeldUp('1 hour')
+      await isProvenFor('2 hours', name)
+      expect(await service.letGoOfLate()).toBe(0)
+      await isHeldUpFor('2 hours')
+      await isProvenFor('1 hour', name)
+      expect(await service.letGoOfLate()).toBe(1)
+      await service.work(TENANT)
+      expect((await asked(name)).status).toMatchObject({ phase: 'Sent', method: 'Email' })
+    })
+
     it('goes when a schedule calls, and news does not', async () => {
       const name = await written()
       await isHeldUp('3 hours')
@@ -387,7 +414,8 @@ describe('on paper', () => {
   it('what every member is to have is a letter of its own, and can still be sent by email', async () => {
     await choose({ method: 'Mail' })
     const { metadata, status } = await send(required)
-    expect(status).toMatchObject({ phase: 'Waiting', method: 'Mail' })
+    // Which it is, is theirs to say.
+    expect(status).toEqual({ phase: 'Waiting' })
     await whatWasLeft()
     expect((await service.toDo(TENANT)).toMail.map(({ id }) => id)).toEqual([metadata.name])
     await service.sendAgain(TENANT, metadata.name, 'ana', 'Email')

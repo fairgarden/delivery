@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { canLookUp } from './contacts.ts'
-import { db } from './db.ts'
+import { db, TO_CHANGE } from './db.ts'
 import { moveTo, ofDelivery, record, type Attempt, type Delivery } from './deliveries.ts'
 import { attempts, deliveries } from './schema.ts'
 
@@ -36,9 +36,9 @@ export const proofsIn = async ({ tenant, id }: Pick<Delivery, 'tenant' | 'id'>):
 export const putBack = async (attempt: Attempt, digest: Delivery, refused: readonly string[], phase: 'Sending' | 'Waiting' = 'Sending'): Promise<boolean> =>
   (await db()).transaction(async (tx) => {
     const { tenant, id } = digest
-    // The digest before what is in it, and each delivery before its attempt, as everywhere.
+    // For good, unlike any other row here: it goes in the end.
     await tx.select({ id: deliveries.id }).from(deliveries).where(ofDelivery(digest)).for('update')
-    const tried = await tx.select({ id: attempts.id, phase: attempts.phase, tries: attempts.tries }).from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id))).for('update')
+    const tried = await tx.select({ id: attempts.id, phase: attempts.phase, tries: attempts.tries }).from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id))).orderBy(attempts.id).for(TO_CHANGE)
     const ours = tried.find((one) => one.id === attempt.id)
     if (ours?.phase !== phase || ours.tries !== attempt.tries) return false
     if (tried.some((one) => one !== ours && one.phase !== 'Cancelled' && one.phase !== 'Failed')) return false
@@ -48,7 +48,7 @@ export const putBack = async (attempt: Attempt, digest: Delivery, refused: reado
       .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), eq(attempts.phase, 'Held')))
       .where(and(eq(deliveries.tenant, tenant), eq(deliveries.digestId, id), eq(deliveries.phase, 'Held')))
       .orderBy(deliveries.id)
-      .for('update', { of: [deliveries, attempts] })
+      .for(TO_CHANGE, { of: [deliveries, attempts] })
     for (const item of items) {
       const mayNot = refused.includes(item.delivery.service)
       // Each is due as it was, and goes in the next that is written.

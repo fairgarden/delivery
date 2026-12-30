@@ -59,8 +59,8 @@ export type Method = (typeof METHODS)[number]
 export const PHASES = ['Waiting', 'Sending', 'Held', 'Sent', 'Delivered', 'Failed', 'Cancelled'] as const
 export type Phase = (typeof PHASES)[number]
 
-/** Why something did not arrive, for a page to say in words. `Unwanted` is no failure: they would rather not have it. */
-export const REASONS = ['NoAddress', 'NoAccount', 'NotReached', 'Refused', 'Bounced', 'Complained', 'Returned', 'NotFound', 'Expired', 'Unreadable', 'NotAllowed', 'Unwanted'] as const
+/** Why something did not arrive, for a page to say in words. `Unwanted` is no failure: they would rather not have it. Nor is `TakenBack`: it was before it went. */
+export const REASONS = ['NoAddress', 'NoAccount', 'NotReached', 'Refused', 'Bounced', 'Complained', 'Returned', 'NotFound', 'Expired', 'Unreadable', 'NotAllowed', 'Unwanted', 'TakenBack'] as const
 export type Reason = (typeof REASONS)[number]
 
 /**
@@ -156,6 +156,9 @@ export const mailings = pgTable(
     category: text('category').$type<Category>().notNull().default('AtOnce'),
     inShort: jsonb('in_short').$type<InShort>(),
     readBy: at('read_by'),
+    /** As a delivery's, each of which has the same. */
+    sendAt: at('send_at'),
+    timeZone: text('time_zone'),
     campaign: text('campaign'),
     tags: text('tags').array().notNull().default([]),
     /** Which of those let somebody in, and are blacked out in what is kept. */
@@ -223,6 +226,9 @@ export const deliveries = pgTable(
     inShort: jsonb('in_short').$type<InShort>(),
     /** By when they are to have it, for what every member is to have: a digest that comes later is too late. */
     readBy: at('read_by'),
+    /** When it is to go, where that is not at once: no email goes before then, and a letter is there to print from the start. And whose time the pages here say that in. */
+    sendAt: at('send_at'),
+    timeZone: text('time_zone'),
     /** When the digest it waits for is due; and, once that is written, which it is in. That may be let go before this is, so it is not held to be there. */
     heldUntil: at('held_until'),
     digestId: text('digest_id'),
@@ -352,8 +358,8 @@ export const gates = pgTable(
   (table) => [check('delivery_gates_held_for', sql`${table.heldFor} is null or ${oneOf(table.heldFor, HOLDS)}`)]
 )
 
-/** What was done with a delivery. `read` is somebody opening what it says, `printed` the whole of it, secrets and all. `held` is leaving it to how they like to hear from the organization, `gathered` putting it in a digest, and `by_itself` having it go without waiting for that any longer. */
-export const ACTS = ['received', 'sent', 'delivered', 'failed', 'returned', 'cancelled', 'read', 'printed', 'envelope', 'another_way', 'tried_again', 'held', 'gathered', 'on_paper', 'by_itself'] as const
+/** What was done with a delivery. `read` is somebody opening what it says, `printed` the whole of it, secrets and all. `held` is leaving it to how they like to hear from the organization, `gathered` putting it in a digest, and `by_itself` having it go without waiting for that any longer. Of what waits for its time, `another_time` is its app giving it another, `at_once` somebody here having it go now, and `taken_back` either of them having it not go at all. */
+export const ACTS = ['received', 'sent', 'delivered', 'failed', 'returned', 'cancelled', 'read', 'printed', 'envelope', 'another_way', 'tried_again', 'held', 'gathered', 'on_paper', 'by_itself', 'another_time', 'at_once', 'taken_back'] as const
 export type Act = (typeof ACTS)[number]
 
 /** Everything done with each delivery, by whom: these are other people's letters. Null is the service itself. */

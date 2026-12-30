@@ -10,7 +10,8 @@ export function HowFar({ counts }: { counts: Counts }) {
     { key: 'up-to-them', count: counts.upToThem, words: <Locale.CountUpToThem count={counts.upToThem} /> },
     { key: 'waiting', count: counts.waiting, words: <Locale.CountWaiting count={counts.waiting} /> },
     { key: 'failed', count: counts.failed, words: <Locale.CountFailed count={counts.failed} /> },
-    { key: 'cancelled', count: counts.cancelled, words: <Locale.CountCancelled count={counts.cancelled} /> },
+    { key: 'taken-back', count: counts.takenBack, words: <Locale.CountTakenBack count={counts.takenBack} /> },
+    { key: 'cancelled', count: counts.cancelled - counts.takenBack, words: <Locale.CountCancelled count={counts.cancelled - counts.takenBack} /> },
   ].filter(({ count }) => count > 0)
   return (
     <>

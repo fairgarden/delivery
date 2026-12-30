@@ -14,17 +14,30 @@ fact-opened = Opened
 #   $at (Date) - When the app sent it here.
 date-time = { DATETIME($at, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "numeric", timeZoneName: "short") }
 
+# When what waits for a time goes, or went.
+fact-set-for = Set for
+# Of a letter that is not mailed yet: the last day to do so, for it to be there in time.
+fact-mail-by = Mail it by
+# Variables:
+#   $day (Date) - That day.
+weekday = { DATETIME($day, weekday: "long", month: "long", day: "numeric") }
+
 ## What was just done
 
 said-mailed = It is marked as mailed
 said-delivered = It is marked as delivered
 said-came-back = It is marked as not delivered
 said-again = It is on its way again
+# Of an email that would have waited for its time.
+said-now = It is on its way
+# The same, which goes on paper now.
+said-a-letter = It is a letter now.
+said-a-letter-note = It doesn't wait for its time: print it and mail it, as it says below.
+# And a letter that is an email again, before that time.
+said-waits = It waits for its time now
 said-cancelled = It is set aside
 said-moved-on = Somebody was here before you
 said-moved-on-note = What you pressed no longer applies. This is how it stands now.
-said-bad-date = That date will not do
-said-bad-date-note = Give the day it happened: today, or a day before.
 # Why there is no envelope to print.
 said-not-now = Their address cannot be looked up right now
 said-not-now-note = No address is kept here, and the service that has it does not answer. Try again in a few minutes.
@@ -35,13 +48,19 @@ said-not-allowed-note = What the app signed to say that it writes to them has ru
 # A digest on paper, of what several apps wrote, whose envelope was opened before one of them was refused.
 said-opened-before = One of the apps in it can no longer write to them
 said-opened-before-note = If you have mailed it already, mark it as mailed. If you have not, send it another way: it is then put together again, without what that app wrote.
-said-bad-number = That number will not do
-said-bad-number-note = It is the long one on the green and white receipt: 20 to 22 digits.
 
 ## What to do now
 
 what-to-do = What to do
 trying-again = It has not gone out yet. It goes by itself, as soon as it can.
+# In place of that, of a letter.
+looking-up = Where they get their mail is being looked up. It is here to print as soon as that is known.
+# In place of that, where the time it goes at is over this line.
+goes-by-itself = It goes by itself, by email.
+# The same, of what may go with their digest.
+goes-by-itself-or-digest = It goes by itself, by email or with their digest.
+send-now-about = The email goes out at once, and can't be taken back.
+stop-about = They don't get it. For them to have it after all, its app has to ask for it again.
 print-letter = Print the letter
 print-letter-note = It opens on a page of its own. Print it from there, on plain paper.
 open-letter = Open the Letter
@@ -72,6 +91,10 @@ mail-it = Mail it, and say so here
 mailed-on = Mailed on
 certified-number = Certified Mail number
 certified-number-note = The long number on the green and white receipt.
+# Under its box, where the number that is typed there is none of theirs.
+certified-number-wrong = Enter all 20 to 22 digits.
+# Under the box for a day, whichever of them it is, where that is one to come, or none at all.
+day-wrong = Enter the day it happened: today, or a day in the last year.
 mark-mailed = Mark as Mailed
 # Of a letter that is of no more use, and that nobody has said went.
 mailed-before = Was it mailed already?
@@ -102,6 +125,8 @@ it-came-back = It Came Back
 
 up-to-them = When they get it
 up-to-them-note = This is news, so it goes by how often they like to hear from you: once a week or once a month with everything else, or not at all. Whichever it is, the app that sent it is not told.
+# The same, of what every member has to know: nobody can do without it.
+up-to-them-required = It goes with everything else that waits for them: once a week or once a month, as they like to hear from you. The app that sent it is not told which.
 in-their-digest = It went to them with everything else, in their digest.
 open-digest = Open the Digest
 how-they-like = How They Like to Hear From You
@@ -120,6 +145,15 @@ by-certified = Send It by Certified Mail
 in-person = Hand It Over
 nothing-more = Nothing More to Do
 nothing-more-note = It stays in the list of everything sent, and leaves the list of what there is to do.
+
+## It was taken back
+
+taken-back = Taken back.
+taken-back-note = It goes to nobody.
+# Of a letter that somebody printed, and that nobody has said went.
+taken-back-printed = Taken back. Don't mail it.
+taken-back-printed-in-person = Taken back. Don't take it to them.
+taken-back-printed-note = It was printed before that. Throw it away.
 
 ## What it says
 
@@ -157,7 +191,13 @@ act-tried-again-by = had it tried again.
 act-held = It goes by how often they like to hear from you.
 act-gathered = It was put together from what was waiting for them.
 act-on-paper = It goes on paper, as they asked.
-act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this has a day to be read by.
+act-by-itself = It goes by email now, on its own: what it was put together with has not gone, and this can't wait for it any longer.
+# Variables:
+#   $app (String) - The app it is from.
+act-another-time = { $app } gave it another time.
+act-at-once-by = had it go at once.
+act-taken-back = { $app } took it back.
+act-taken-back-by = stopped it.
 # Variables:
 #   $on (Date) - The day.
 #   $who (String) - Who took it.

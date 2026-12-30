@@ -2,28 +2,25 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import nodemailer, { type SendMailOptions } from 'nodemailer'
+import { listenTo, nothingThrown } from './pages'
 
 /** A secretary's mail, from what the apps have for people to what people write back. Each test has letters of its own, so they run side by side. */
 test.describe.configure({ mode: 'parallel' })
 
 const MOCK_ID = 'http://localhost:3151'
-/** The mock id service gives her the `officers` role. */
+/** The mock id service gives Ana the `officers` role. */
 const ANA = 'ana-1@example.com'
 
-/** What a page threw while anybody was on it. */
-const thrown: string[] = []
-test.afterEach(() => {
-  expect(thrown.splice(0)).toEqual([])
-})
+test.afterEach(nothingThrown)
 
 const signIn = async (browser: Browser, email: string, heading: string, options = {}): Promise<Page> => {
   const context = await browser.newContext(options)
   // The mailbox has everybody's email in it, so whoever looks at it would open what another test counts.
   await context.route('**/api/opened/*', (route) => route.abort())
   const page = await context.newPage()
-  page.on('pageerror', (error) => thrown.push(`${new URL(page.url()).pathname}: ${error.message}`))
+  listenTo(page)
+  // The front page sends them there by itself.
   await page.goto('/')
-  await page.getByRole('link', { name: 'Sign In' }).first().click()
   await expect(page).toHaveURL(new RegExp(`^${MOCK_ID}/`))
   await page.getByPlaceholder('Enter any login').fill(email)
   await page.getByPlaceholder('and password').fill('anything')
@@ -67,20 +64,28 @@ test('shows nothing to anybody who does not look after deliveries', async ({ bro
   }
 })
 
-test('keeps the return address, and what was typed when it will not do', async ({ browser }) => {
+test('keeps the return address, and all that was typed when it will not do', async ({ browser }) => {
   for (const javaScriptEnabled of [false, true]) {
     const page = await signIn(browser, ANA, 'To do', { javaScriptEnabled })
     await page.goto('/settings')
-    await page.getByLabel('Street').fill('422 East 11th Street')
-    await page.getByLabel('City').fill('New York')
-    await page.getByLabel('State').fill('')
+    const name = await page.getByLabel('Who it is from').inputValue()
+    const typed = { 'Who it is from': 'The Garden on 11th Street', Street: '422 East 11th Street\nFloor 2', City: '', State: '', 'ZIP Code': '10009', Country: 'USA' }
+    for (const [label, value] of Object.entries(typed)) await page.getByLabel(label).fill(value)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('It was not saved')).toBeVisible()
-    await expect(page.getByLabel('Street')).toHaveValue('422 East 11th Street')
-    await page.getByLabel('State').fill('NY')
-    await page.getByLabel('ZIP Code').fill('10009')
+    for (const [label, value] of Object.entries(typed)) await expect(page.getByLabel(label)).toHaveValue(value)
+    await expect(page.locator('form [aria-invalid="true"]')).toHaveCount(2)
+    for (const missing of ['Enter the city.', 'Enter the state.']) await expect(page.getByText(missing)).toBeVisible()
+    // Elsewhere there may be no state.
+    await page.getByLabel('Country').fill('Canada')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Enter the state.')).toHaveCount(0)
+    await expect(page.getByText('Enter the city.')).toBeVisible()
+    for (const [label, value] of Object.entries({ 'Who it is from': name, Street: '422 East 11th Street', City: 'New York', State: 'NY', Country: '' })) await page.getByLabel(label).fill(value)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('The return address is saved')).toBeVisible()
+    await expect(page.getByText('It was not saved')).toHaveCount(0)
+    await expect(page.getByLabel('City')).toHaveValue(/^New York/)
     await expect(page.getByText('Members: members@garden.test')).toBeVisible()
   }
 })

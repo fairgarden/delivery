@@ -45,6 +45,8 @@ export const useWorld = () => {
     accounts: new Map<string, Kept>(),
     /** Each time the id service was asked for that, and for what: `by` is the app whose signature came with it. */
     asked: [] as { account: string; method: string; by: string }[],
+    /** What happens while it is being asked, once. */
+    meanwhile: undefined as (() => Promise<unknown>) | undefined,
     /** Whether the organization's documents let apps write to people. */
     allows: true,
     /** Those they let no more, by whose signature it is. */
@@ -95,6 +97,9 @@ export const useWorld = () => {
           () => false
         )
         world.asked.push({ account: spec.account, method: spec.method, by: by === id ? 'id' : 'app' })
+        const { meanwhile } = world
+        world.meanwhile = undefined
+        await meanwhile?.()
         if (!world.idAnswers && (!proven || !world.allows || world.turnsAway.includes(by === id ? 'id' : 'app'))) {
           response.statusCode = 403
           return response.end(JSON.stringify({ apiVersion: 'v1', kind: 'Status', status: 'Failure', code: 403, reason: 'Forbidden' }))
@@ -156,10 +161,10 @@ export const useWorld = () => {
   }
 
   /** A request as an app signs it: about a body, or about what it asks for. */
-  const signed = async (method: 'GET' | 'POST', path: string, body?: unknown, { by = 'app', key, audience = SITE_URL, typ = 'fg-delivery+jwt', about, jti = randomUUID(), ahead = 0 }: { by?: 'app' | 'id'; key?: KeyObject; audience?: string; typ?: string; about?: string; jti?: string; /** How many seconds its clock is ahead of this one. */ ahead?: number } = {}) => {
+  const signed = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, { by = 'app', key, tenant = TENANT, audience = `https://${tenant}`, typ = 'fg-delivery+jwt', about, jti = randomUUID(), ahead = 0 }: { by?: 'app' | 'id'; key?: KeyObject; /** Whose site it is sent to. */ tenant?: string; audience?: string; typ?: string; about?: string; jti?: string; /** How many seconds its clock is ahead of this one. */ ahead?: number } = {}) => {
     const who = by === 'id' ? id : app
     const text = body === undefined ? undefined : JSON.stringify(await proven(body, by))
-    const token = await new SignJWT({ digest: digest(about ?? text ?? path.split('?')[0]) })
+    const token = await new SignJWT({ digest: digest(about ?? text ?? `${method === 'DELETE' ? 'DELETE ' : ''}${path.split('?')[0]}`) })
       .setProtectedHeader({ alg: 'ES256', kid: by, typ })
       .setIssuer(who.url)
       .setAudience(audience)
@@ -167,7 +172,7 @@ export const useWorld = () => {
       .setIssuedAt(Math.floor(Date.now() / 1000) + ahead)
       .setExpirationTime(Math.floor(Date.now() / 1000) + ahead + 60)
       .sign(key ?? who.privateKey)
-    return new Request(`${SITE_URL}/api/v1alpha1/${path}`, { method, headers: { host: TENANT, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: text })
+    return new Request(`https://${tenant}/api/v1alpha1/${path}`, { method, headers: { host: tenant, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: text })
   }
 
   return Object.assign(world, {

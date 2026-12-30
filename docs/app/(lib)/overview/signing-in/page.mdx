@@ -5,6 +5,46 @@ Like the other apps, this is an OpenID Connect client of the id service, to the
 pushed authorization requests, PKCE, `private_key_jwt` with keys of its own, and
 DPoP. The members docs say more of each; the code is the same.
 
+## Straight to the id service
+
+There is no sign-in page here. Whoever is not signed in and opens a page is sent to the
+id service at once, and comes back to that page, with whatever was in its address. That
+begins only as somebody opens a page: a script, a page the browser fetches ahead, a form
+and the API never begin one.
+
+| Address | What it does |
+| --- | --- |
+| `/auth/login?returnTo=` | Sends the browser to sign in for a page |
+| `/auth/callback` | Takes it back, and goes on to the page |
+| `/auth/logout` | Ends the session here, and goes on to the id service, which ends the rest and is where they stay |
+
+Each tab has its own sign-in under way, in a cookie of its own for ten minutes, five at
+most. Which page it is for is in the `state` that comes back, so a tab whose cookie is gone
+still goes to its page where somebody is signed in by then.
+
+## When it did not work
+
+Only then is there a page of this service's: the front page, with `?error=` in its address.
+It says what happened, has a button to try again for the page they were after, and sends
+nobody on by itself.
+
+| `error` | What happened |
+| --- | --- |
+| `access_denied` | They cancelled |
+| `expired` | It took longer than ten minutes |
+| `not_kept` | They came back signed in, and their browser kept no session |
+| `ended_meanwhile` | The session was over as it began |
+| `unreachable` | The id service did not answer, or not within ten seconds |
+| `signed_out` | They sent a form once their session was over, and nothing was changed. With JavaScript, one with something to fill in stays as it is, says so itself, and has a link to sign in in a new tab |
+| `signed_out_here` | They signed out, and the id service could not be reached to do the same |
+| `sign_in_failed` | Anything else: the log says what |
+
+Without `not_kept` a browser that keeps no cookies would go back and forth for ever. So a
+sign-in that worked leaves a cookie for a minute that says so, and whoever is here again by
+then with no session is told, and not sent.
+
+## What it asks for
+
 It asks for `openid email profile` and `membership`, which has the roles that say
 whether somebody looks after deliveries.
 

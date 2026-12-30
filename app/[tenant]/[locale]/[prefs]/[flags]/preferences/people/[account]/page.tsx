@@ -4,6 +4,7 @@ import { after } from 'next/server'
 import { Button } from '@fairgarden/design/actions/button'
 import { Alert } from '@fairgarden/design/feedback/alert'
 import { Locale } from '@fairgarden/delivery/app/[tenant]/[locale]/[prefs]/[flags]/_locales'
+import { href, signInHref } from '@fairgarden/delivery/lib/href'
 import { Link } from '@fairgarden/delivery/lib/link'
 import { namesOf } from '@fairgarden/delivery/lib/people'
 import { choicesOf, heardBy, somebodyAt, wereOpened } from '@fairgarden/delivery/lib/preferences'
@@ -26,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PersonPage({ params, searchParams }: Props) {
   const account = decodeURIComponent((await params).account)
   const page = `/preferences/people/${encodeURIComponent(account)}`
-  const { site, place, sub } = await overseerOf(params, page)
+  const { site, place, sub } = await overseerOf(params, page, searchParams)
   const { tenant } = site
   const who = await somebodyAt(tenant, account)
   if (!who) notFound()
@@ -74,7 +75,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
           )}{' '}
           <LocalePreferencesPeople.Seen />
         </Note>
-        <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} heard={heard} named={brand?.name ?? tenant} paper={paper} save={saveTheirs.bind(null, place, account)} />
+        <ChoicesForm key={kept.changedAt?.getTime() ?? 0} kept={kept} heard={heard} named={brand?.name ?? tenant} paper={paper} save={saveTheirs.bind(null, place, account)} again={{ page: href(page, place), signIn: signInHref(place, page) }} />
       </Section>
     </Page>
   )

@@ -4,9 +4,9 @@ import { API_VERSION, PageUrl, Subject, UnsubscribeUrl, type MailingSpec } from 
 import { has, SHORTEST_SECRET } from './censor.ts'
 import { isPreview } from './config.ts'
 import { canLookUp } from './contacts.ts'
-import { db, type Executor } from './db.ts'
+import { db, TO_CHANGE, type Executor } from './db.ts'
 import { addressesIn, MOST_DIGEST_HTML, readDigestHtml } from './digest-html.ts'
-import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, ofThisOne, sealUp, type Listed, type Mailing } from './deliveries.ts'
+import { asObject, inShortFor, inShortOf, leftToThem, LISTED, marksOf, NotTheSame, ofThisOne, overOnceMore, sealUp, timeOf, toldTime, type Listed, type Mailing } from './deliveries.ts'
 import { fileKey, keep, letGoOf } from './files.ts'
 import { fill, fillAddress, holesIn, withoutSecrets } from './fill.ts'
 import { neededUntil, provenUntil } from './proofs.ts'
@@ -63,11 +63,11 @@ const checked = ({ recipients, subject, html, text, unsubscribe, secretValues, d
 }
 
 /** Few enough at a time for one statement. */
-const inBatches = async <T>(all: readonly T[], act: (some: T[]) => Promise<unknown>): Promise<void> => {
+export const inBatches = async <T>(all: readonly T[], act: (some: T[]) => Promise<unknown>): Promise<void> => {
   for (let from = 0; from < all.length; from += 500) await act(all.slice(from, from + 500))
 }
 
-const recordAll = (tx: Executor, tenant: string, ids: readonly string[], act: Act, by: string | null, method: Method) =>
+export const recordAll = (tx: Executor, tenant: string, ids: readonly string[], act: Act, by: string | null, method: Method) =>
   inBatches(ids, (some) => tx.insert(events).values(some.map((id) => ({ tenant, id: randomUUID(), deliveryId: id, act, by, method }))))
 
 /** What an app asked for, kept to be sent; or what it asked for before, by the same name. Throws `NotFilled`, `NotProven` and `NotTheSame`. */
@@ -119,6 +119,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
         trackOpens,
         category,
         readBy: readBy ? new Date(readBy) : null,
+        ...timeOf(spec),
         campaign,
         tags,
         method: 'Email' as const,
@@ -148,6 +149,7 @@ export const acceptMailing = async (site: Site, service: Service, spec: MailingS
         campaign,
         tags,
         readBy: readBy ? new Date(readBy) : null,
+        ...timeOf(spec),
         files: files.map(({ name, contentType }, place) => ({ name, type: contentType, size: contents[place].length })),
         secretValues,
         preview: isPreview(),
@@ -181,7 +183,12 @@ export interface Counts {
   sent: number
   delivered: number
   failed: number
+  /** Those that were taken back among them. */
   cancelled: number
+  takenBack: number
+  /** Letters: how many there are to print and mail; and, of what has a time to go at, how many of those are mailed. */
+  toMail: number
+  mailed: number
   opened: number
   /** Whether the app asked to know the last of those. */
   tracked: boolean
@@ -191,7 +198,10 @@ export interface Counts {
 const counting = (database: Executor) => {
   const upToThem = sql`(${deliveries.digestId} is not null or ${deliveries.phase} = 'Held' or ${deliveries.reason} is not distinct from 'Unwanted')`
   const inPhase = (...phases: string[]) => sql<number>`(count(*) filter (where ${inArray(deliveries.phase, phases as never[])} and not ${upToThem}))::int`
-  const opened = database.select({ one: sql`1` }).from(attempts).where(and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), sql`${attempts.openedAt} is not null`))
+  const attempt = (which: SQL) => exists(database.select({ one: sql`1` }).from(attempts).where(and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id), which)))
+  const opened = attempt(sql`${attempts.openedAt} is not null`)
+  // One that came back since was mailed all the same.
+  const mailed = attempt(sql`${attempts.method} <> 'Email' and ${attempts.sentOn} is not null`)
   return {
     total: count(),
     waiting: inPhase('Waiting', 'Sending'),
@@ -201,12 +211,15 @@ const counting = (database: Executor) => {
     delivered: inPhase('Delivered'),
     failed: inPhase('Failed'),
     cancelled: inPhase('Cancelled'),
-    opened: sql<number>`(count(*) filter (where ${deliveries.trackOpens} and ${exists(opened)}))::int`,
+    takenBack: sql<number>`(count(*) filter (where ${deliveries.reason} is not distinct from 'TakenBack'))::int`,
+    toMail: sql<number>`(count(*) filter (where ${deliveries.method} <> 'Email' and ${inArray(deliveries.phase, ['Waiting', 'Sending'])}))::int`,
+    mailed: sql<number>`(count(*) filter (where ${deliveries.sendAt} is not null and ${mailed}))::int`,
+    opened: sql<number>`(count(*) filter (where ${deliveries.trackOpens} and ${opened}))::int`,
     tracked: sql<boolean>`coalesce(bool_or(${deliveries.trackOpens}), false)`,
   }
 }
 
-const countsOf = async (tenant: string, ids: readonly string[]): Promise<Map<string, Counts>> => {
+export const countsOf = async (tenant: string, ids: readonly string[]): Promise<Map<string, Counts>> => {
   if (ids.length === 0) return new Map()
   const database = await db()
   const rows = await database
@@ -224,23 +237,25 @@ export const countsWhere = async (tenant: string, which: SQL): Promise<Counts> =
   return counts
 }
 
-const NONE: Counts = { total: 0, waiting: 0, upToThem: 0, canStop: 0, sent: 0, delivered: 0, failed: 0, cancelled: 0, opened: 0, tracked: false }
+export const NONE: Counts = { total: 0, waiting: 0, upToThem: 0, canStop: 0, sent: 0, delivered: 0, failed: 0, cancelled: 0, takenBack: 0, toMail: 0, mailed: 0, opened: 0, tracked: false }
 
 /** Its subject with what is each person's own by its name, for a page about them all: “Your dues, [firstName]”. */
-const byName = <T extends Pick<Mailing, 'subject' | 'html' | 'text'>>(mailing: T): T => ({ ...mailing, ...fill(mailing, Object.fromEntries([...holesIn(mailing.subject, mailing.html, mailing.text)].map((name) => [name, `[${name}]`]))) })
+export const byName = <T extends Pick<Mailing, 'subject' | 'html' | 'text'>>(mailing: T): T => ({ ...mailing, ...fill(mailing, Object.fromEntries([...holesIn(mailing.subject, mailing.html, mailing.text)].map((name) => [name, `[${name}]`]))) })
 
 export interface ListedMailing extends Counts {
   id: string
   service: string
   subject: string
   createdAt: Date
+  sendAt: Date | null
+  timeZone: string | null
 }
 
-const listing = async (tenant: string, found: readonly Pick<Mailing, 'id' | 'service' | 'subject' | 'createdAt'>[]): Promise<ListedMailing[]> => {
+const listing = async (tenant: string, found: readonly Pick<Mailing, keyof typeof LISTING>[]): Promise<ListedMailing[]> => {
   const counts = await countsOf(tenant, found.map(({ id }) => id))
-  return found.map(({ id, service, subject, createdAt }) => ({ id, service, createdAt, subject: byName({ subject, html: '', text: '' }).subject, ...(counts.get(id) ?? NONE) }))
+  return found.map(({ subject, ...one }) => ({ ...one, subject: byName({ subject, html: '', text: '' }).subject, ...(counts.get(one.id) ?? NONE) }))
 }
-const LISTING = { id: mailings.id, service: mailings.service, subject: mailings.subject, createdAt: mailings.createdAt }
+const LISTING = { id: mailings.id, service: mailings.service, subject: mailings.subject, createdAt: mailings.createdAt, sendAt: mailings.sendAt, timeZone: mailings.timeZone }
 
 export const listedMailings = async (tenant: string, { limit, offset }: { limit: number; offset: number }): Promise<ListedMailing[]> =>
   listing(tenant, await (await db()).select(LISTING).from(mailings).where(eq(mailings.tenant, tenant)).orderBy(desc(mailings.createdAt), desc(mailings.id)).limit(limit).offset(offset))
@@ -328,8 +343,10 @@ const toldCounts = async (tenant: string, id: string, category: Mailing['categor
 export const mailingAsObject = async (tenant: string, id: string, service: string) => {
   const mailing = await mailingAt(tenant, id, service)
   if (!mailing) return undefined
-  const { opened, tracked, upToThem: _upToThem, canStop: _canStop, ...counts } = (await countsOf(tenant, [id])).get(id) ?? NONE
+  const { opened, tracked, toMail, mailed, upToThem: _upToThem, canStop: _canStop, takenBack: _takenBack, ...counts } = (await countsOf(tenant, [id])).get(id) ?? NONE
   const { fromName, mailbox, idempotencyKey } = mailing
+  // How many, and nothing of whose they are.
+  const letters = mailing.sendAt ? { letters: { toMail, mailed } } : {}
   return {
     apiVersion: API_VERSION,
     kind: 'Mailing',
@@ -339,11 +356,12 @@ export const mailingAsObject = async (tenant: string, id: string, service: strin
       subject: mailing.subject,
       ...(mailing.category === 'AtOnce' ? {} : { category: mailing.category }),
       ...(mailing.readBy ? { readBy: mailing.readBy.toISOString() } : {}),
+      ...toldTime(mailing),
       ...(mailing.campaign ? { campaign: mailing.campaign } : {}),
       ...(mailing.tags.length > 0 ? { tags: mailing.tags } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
     },
-    status: mailing.category === 'AtOnce' ? { ...counts, ...(tracked ? { opened } : {}) } : await toldCounts(tenant, id, mailing.category, tracked ? opened : undefined),
+    status: { ...(mailing.category === 'AtOnce' ? { ...counts, ...(tracked ? { opened } : {}) } : await toldCounts(tenant, id, mailing.category, tracked ? opened : undefined)), ...letters },
   }
 }
 
@@ -378,8 +396,7 @@ export const stop = async (tenant: string, id: string, by: string): Promise<numb
   (await db()).transaction(async (tx) => {
     // Nor what is in somebody's digest already: that goes as it was written.
     const ours = tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), isNull(deliveries.digestId)))
-    // Each delivery before its attempt, as everything here takes them.
-    await tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), isNull(deliveries.digestId))).orderBy(asc(deliveries.id)).for('update')
+    await tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), isNull(deliveries.digestId))).orderBy(asc(deliveries.id)).for(TO_CHANGE)
     const upToThem = or(eq(attempts.phase, 'Held'), eq(attempts.reason, 'Unwanted'))
     // Not one that is going out this very moment.
     const stopped = await tx
@@ -399,7 +416,8 @@ const notReached = (tx: Executor, tenant: string, id: string) =>
     .select({ id: deliveries.id, account: deliveries.account, censored: deliveries.censored, method: deliveries.method, proof: deliveries.proof, proofExpiresAt: deliveries.proofExpiresAt })
     .from(deliveries)
     .where(and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id), didNotReach))
-    .for('update')
+    .orderBy(asc(deliveries.id))
+    .for(TO_CHANGE)
 
 /** Have it go again to everybody it did not reach, that way or another. Not with secrets in it, nor to anybody there is nothing left to look up with, as for any other. */
 export const sendRest = async (tenant: string, id: string, by: string, method: Method): Promise<number> =>
@@ -407,7 +425,7 @@ export const sendRest = async (tenant: string, id: string, by: string, method: M
     const rest = (await notReached(tx, tenant, id)).filter((one) => one.account !== null && !one.censored && canLookUp(one))
     await inBatches(rest, async (some) => {
       await tx.insert(attempts).values(some.map((one) => ({ tenant, id: randomUUID(), deliveryId: one.id, method, phase: 'Waiting' as const, bulk: true, nextTryAt: sql`now()` })))
-      await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method, expiresAt: null, updatedAt: sql`now()` }).where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, some.map((one) => one.id))))
+      await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method, expiresAt: overOnceMore, updatedAt: sql`now()` }).where(and(eq(deliveries.tenant, tenant), inArray(deliveries.id, some.map((one) => one.id))))
     })
     await recordAll(tx, tenant, rest.flatMap((one) => (one.method === method ? [one.id] : [])), 'tried_again', by, method)
     await recordAll(tx, tenant, rest.flatMap((one) => (one.method === method ? [] : [one.id])), 'another_way', by, method)

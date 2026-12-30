@@ -1,4 +1,5 @@
 import type { Category, Choice, InShort, Often } from './schema.ts'
+import { BY_POST_DAYS, TO_MAIL_DAYS } from './send-at.ts'
 
 /**
  * When something goes, by what it is and how often whoever gets it likes to
@@ -29,8 +30,8 @@ const DIGEST_HOUR = 13
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** A letter is printed, mailed, and some days in the post. */
-const BY_POST_MS = 7 * DAY_MS
+/** From the day a digest is there to print until it is with whoever gets it: longer than the days in the post alone, which `mailBy` counts from the day it is mailed. */
+const ON_PAPER_MS = (TO_MAIL_DAYS + BY_POST_DAYS) * DAY_MS
 
 /** The next digest there is after a moment: each Monday's, or the first Monday of a month. */
 export const nextDigest = (often: 'Weekly' | 'Monthly', after: Date): Date => {
@@ -66,9 +67,14 @@ export interface Item {
   inShort: InShort | null
   readBy: Date | null
   expiresAt: Date | null
+  /** Until when there is anything to look up where they are with. Null where that is not asked. */
+  provenUntil: Date | null
   /** With a code in it, or a link that lets somebody in: it goes the way it was asked to or not at all. */
   censored: boolean
 }
+
+/** Whether what every member is to have may go with somebody's digest, if that is in time: it has something to say there, and a day to be read by. */
+export const mayGoWithDigest = ({ category, inShort, readBy }: Pick<Item, 'category' | 'inShort' | 'readBy'>): boolean => category === 'Required' && inShort !== null && readBy !== null
 
 export type Plan =
   | { go: 'now' }
@@ -80,7 +86,7 @@ export type Plan =
   | { go: 'nowhere' }
 
 /** What becomes of something for somebody. `paper` is whether the organization has anybody print digests at all: where it does not, theirs is an email. */
-export const planFor = ({ category, fromName, tags, inShort, readBy, expiresAt, censored }: Item, choices: Choices, { now, paper }: { now: Date; paper: boolean }): Plan => {
+export const planFor = ({ category, fromName, tags, inShort, readBy, expiresAt, provenUntil, censored }: Item, choices: Choices, { now, paper }: { now: Date; paper: boolean }): Plan => {
   if (category === 'AtOnce' || category === 'Digest') return { go: 'now' }
   const byMail = paper && choices.method === 'Mail'
   const from = oftenOf(choices, { fromName, tags })
@@ -97,8 +103,10 @@ export const planFor = ({ category, fromName, tags, inShort, readBy, expiresAt, 
   const itself: Plan = byMail && !censored ? { go: 'on-paper' } : { go: 'now' }
   if (!inShort || !readBy || often === 'Never' || often === 'AsItComes') return itself
   const at = nextDigest(often, now)
-  const there = at.getTime() + (byMail ? BY_POST_MS : 0)
-  return readBy.getTime() < there || (expiresAt && expiresAt <= at) ? itself : { go: 'in-digest', at }
+  // An email is there the same day. A letter is not, and its envelope is what asks where they are.
+  const there = at.getTime() + (byMail ? ON_PAPER_MS : 0)
+  const isInTime = readBy.getTime() >= there && !(expiresAt && expiresAt <= at) && !(provenUntil && provenUntil.getTime() <= there)
+  return isInTime ? { go: 'in-digest', at } : itself
 }
 
 const onPaper = (often: Often): Often => (often === 'Never' ? 'Never' : 'Monthly')

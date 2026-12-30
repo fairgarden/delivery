@@ -13,7 +13,9 @@ export type NoEnvelope = 'not-now' | 'no-address' | 'not-allowed' | 'put-back' |
 export const addressNow = async (site: Site, id: string, by: string): Promise<{ name: string | null; address: PostalAddress } | NoEnvelope | undefined> => {
   const found = await findDelivery(site.tenant, id)
   const attempt = found?.attempts[0]
-  if (!found || !attempt || !isPaper(attempt.method) || attempt.phase !== 'Waiting') return undefined
+  if (!found || !attempt || !isPaper(attempt.method)) return undefined
+  if (attempt.phase === 'Failed' && attempt.reason === 'NotAllowed') return 'not-allowed'
+  if (attempt.phase !== 'Waiting') return undefined
   const { delivery } = found
   const [account, method] = [delivery.account, attempt.method]
   if (account === null) return 'no-address'

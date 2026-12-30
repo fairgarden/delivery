@@ -1,7 +1,7 @@
 import { after } from 'next/server'
 import { TooLargeError } from '@fairgarden/policy/delivery'
 import type { z } from 'zod'
-import { API_VERSION, DeliveryRequest, failure, MailingRequest, NO_STORE, wrongWith } from './api.ts'
+import { API_VERSION, DeliveryRequest, failure, MailingChange, MailingRequest, NO_STORE, wrongWith } from './api.ts'
 import { NotCensored } from './censor.ts'
 import { accept, asObject, findDelivery, letGoOfOver, NoSuchMessage, NotTheSame, sweep } from './deliveries.ts'
 import { isPreview } from './config.ts'
@@ -13,6 +13,7 @@ import { acceptMailing, deliveriesOf, mailingAsObject, NotFilled } from './maili
 import { hasten } from './preferences.ts'
 import { NotProven } from './proofs.ts'
 import { sendNow, workThrough, WORKS_FOR_MS } from './queue.ts'
+import { changeTime, NotThen, NotTold, NotWaiting, takeBack } from './scheduled.ts'
 import { readSigned, type Service } from './services.ts'
 import { toKeep } from './shown.ts'
 import { brandOf } from './site-brand.ts'
@@ -21,9 +22,10 @@ import { resolveSite, type Site } from './site.ts'
 /**
  * `POST /api/v1alpha1/deliveries`: an app that has something for somebody.
  * And `GET /api/v1alpha1/deliveries/{name}`: the same app, asking what became
- * of it. The same for many people at once is at `/api/v1alpha1/mailings`, and
- * mail that came in for an app at `/api/v1alpha1/incomingmessages`. See
- * `services.ts` for how each proves which it is.
+ * of it. The same for many people at once is at `/api/v1alpha1/mailings`, where
+ * one can also be given another time, or taken back; and mail that came in for
+ * an app at `/api/v1alpha1/incomingmessages`. See `services.ts` for how each
+ * proves which it is.
  */
 
 /** What email from a site is signed with: the site's own name. */
@@ -84,6 +86,8 @@ export const doWhatIsDue = (request: Request, segment: unknown): Response => {
   return new Response(null, { status: 202 })
 }
 
+const nothing = () => failure(404, 'NotFound', 'This app has nothing by that name here.')
+
 const unknown = () => failure(401, 'Unauthorized', 'This is for the apps this site knows, each of which signs its request with the key it signs in to the id service with.')
 
 /** Something an app has for people, by what it is: read, checked against that, and taken. */
@@ -104,9 +108,10 @@ const taking = async <Schema extends z.ZodType>(request: Request, segment: unkno
     return await take(site, signed.service, data)
   } catch (error) {
     if (error instanceof TooLargeError) return failure(413, 'RequestEntityTooLarge', 'That is more than can be sent.')
-    if (error instanceof NotCensored || error instanceof NotFilled || error instanceof NotProven) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
+    if (error instanceof NotCensored || error instanceof NotFilled || error instanceof NotProven || error instanceof NotThen) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
     if (error instanceof NoSuchMessage) return failure(422, 'Invalid', 'spec.recipient.message: this app was given no such message, or it does not say where an answer goes.')
     if (error instanceof NotTheSame) return failure(409, 'Conflict', 'spec.idempotencyKey: something else was sent with this one.')
+    if (error instanceof NotWaiting) return failure(409, 'Conflict', 'spec.sendAt: it waits for its time no more. It went at once, has gone, or was taken back.')
     logError('[delivery] a request could not be taken', error)
     return failure(500, 'InternalError', 'Something went wrong.')
   }
@@ -136,6 +141,15 @@ export const takeMailing = (request: Request, segment: unknown): Promise<Respons
     return taken(site, `mailings/${id}`, await mailingAsObject(site.tenant, id, service.name), isNew)
   })
 
+/** Another time for one that waits for its own, and nothing else. What is signed is what comes, so it says itself which mailing it is. */
+export const changeMailing = (request: Request, segment: unknown, name: string): Promise<Response> =>
+  taking(request, segment, MailingChange, async (site, service, { metadata, spec }) => {
+    if (metadata.name !== name) return failure(422, 'Invalid', 'metadata.name: it is not the mailing in the address.')
+    if (!(await changeTime(site.tenant, name, service.name, spec.sendAt))) return nothing()
+    seeToTheRest(site)
+    return Response.json(await mailingAsObject(site.tenant, name, service.name), { headers: NO_STORE })
+  })
+
 /** What an app asks for of its own, by what comes after `/api/v1alpha1/`, which is what it signs. */
 const answering = async (request: Request, segment: unknown, about: string, answer: (site: Site, service: string) => Promise<unknown>): Promise<Response> => {
   const site = resolveSite(segment, request.headers)
@@ -145,9 +159,10 @@ const answering = async (request: Request, segment: unknown, about: string, answ
     if (!signed) return unknown()
     // Its own alone: what other apps send people, and are sent, is nothing to it.
     const found = await answer(site, signed.service.name)
-    if (found === undefined) return failure(404, 'NotFound', 'This app has nothing by that name here.')
+    if (found === undefined) return nothing()
     return found instanceof Response ? found : Response.json(found, { headers: NO_STORE })
   } catch (error) {
+    if (error instanceof NotTold) return failure(422, 'Invalid', `${error.field}: ${error.message}`)
     logError('[delivery] a request could not be answered', error)
     return failure(500, 'InternalError', 'Something went wrong.')
   }
@@ -161,6 +176,10 @@ export const describeRequest = (request: Request, segment: unknown, name: string
 
 export const describeMailing = (request: Request, segment: unknown, name: string): Promise<Response> =>
   answering(request, segment, `mailings/${name}`, (site, service) => mailingAsObject(site.tenant, name, service))
+
+/** What has not gone, taken back. It has no body to sign, so what is signed says what is to be done: a token to read one is no good for this. */
+export const takeBackMailing = (request: Request, segment: unknown, name: string): Promise<Response> =>
+  answering(request, segment, `DELETE mailings/${name}`, (site, service) => takeBack(site.tenant, name, service))
 
 export const describeMailingDeliveries = (request: Request, segment: unknown, name: string): Promise<Response> => {
   const after = new URL(request.url).searchParams.get('continue') ?? undefined

@@ -17,7 +17,7 @@ const A_PAGE = 25
 
 /** Everything an app had for somebody, whatever became of it. */
 export default async function SentPage({ params, searchParams }: PageProps & { searchParams: Promise<{ page?: string }> }) {
-  const { site } = await overseerOf(params, '/sent')
+  const { site } = await overseerOf(params, '/sent', searchParams)
   const count = await countSent(site.tenant)
   const paging = pagingOf(await searchParams, A_PAGE, count)
   const [items, apps] = await Promise.all([listed(site.tenant, paging), appNames(site)])

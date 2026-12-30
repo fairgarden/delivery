@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, isNotNull, isNull, lte, min, notExists, notInArray, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, min, notExists, notInArray, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { isPreview } from './config.ts'
-import { db } from './db.ts'
+import { db, TO_CHANGE } from './db.ts'
 import type { Words } from './censor.ts'
 import { moveTo, ofDelivery, ofThisOne, record, type Delivery } from './deliveries.ts'
 import { writeDigest, type Digest, type Entry } from './digest-email.tsx'
@@ -11,6 +11,7 @@ import { logError } from './log.ts'
 import { oftenOf, type Choices } from './often.ts'
 import { choicesIn, goBy, heldFor, holdStillNow } from './preferences.ts'
 import { attempts, deliveries, OWN_NAME } from './schema.ts'
+import { BY_POST_DAYS, TO_MAIL_DAYS } from './send-at.ts'
 import { digestOf } from './services.ts'
 import { linesOf, paperDigestsOf, returnToOf } from './settings.ts'
 import { onlySite, siteToDo, type Site } from './site.ts'
@@ -186,12 +187,15 @@ const DAY_MS = 24 * HOUR_MS
 /**
  * When something every member is to have waits no longer for the digest it is in:
  * a day before it is to be read, or five where the digest is a letter, which is
- * some days in the post. Not before that has had its time, though: an hour for
- * an email to go out, and two days for somebody to print a letter and mail it.
+ * some days in the post; and a day before there is nothing left to look them up
+ * with, as it could not go by itself after that. Not before that digest has had
+ * its time, though: an hour for an email to go out, and two days for somebody to
+ * print a letter and mail it, or half of what there is.
  */
-export const waitsUntil = (readBy: Date, { method, createdAt }: Pick<Delivery, 'method' | 'createdAt'>): Date => {
-  const [before, time] = method === 'Mail' ? [5 * DAY_MS, 2 * DAY_MS] : [DAY_MS, HOUR_MS]
-  return new Date(Math.max(readBy.getTime() - before, createdAt.getTime() + time))
+export const waitsUntil = ({ readBy, proofExpiresAt }: { readBy: Date; proofExpiresAt: Date }, { method, createdAt }: Pick<Delivery, 'method' | 'createdAt'>): Date => {
+  const [before, time] = method === 'Mail' ? [BY_POST_DAYS * DAY_MS, TO_MAIL_DAYS * DAY_MS] : [DAY_MS, HOUR_MS]
+  const [written, over] = [createdAt.getTime(), proofExpiresAt.getTime()]
+  return new Date(Math.max(Math.min(readBy.getTime() - before, over - DAY_MS), written + Math.min(time, (over - written) / 2)))
 }
 
 /**
@@ -208,23 +212,24 @@ export const letGoOfLate = async (): Promise<number> => {
   const digest = alias(deliveries, 'digest')
   const isWritten = and(eq(digest.tenant, deliveries.tenant), eq(digest.id, deliveries.digestId), eq(digest.phase, 'Waiting'))
   const wentBefore = database.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, digest.tenant), eq(attempts.deliveryId, digest.id), or(eq(attempts.phase, 'Cancelled'), and(eq(attempts.phase, 'Failed'), isNotNull(attempts.sentOn)))))
+  const within = (days: number) => new Date(Date.now() + days * DAY_MS)
   const some = await database
-    .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
+    .select({ tenant: deliveries.tenant, id: deliveries.id, readBy: deliveries.readBy, proofExpiresAt: deliveries.proofExpiresAt, digest: { tenant: digest.tenant, id: digest.id, method: digest.method, createdAt: digest.createdAt } })
     .from(deliveries)
     .innerJoin(digest, isWritten)
-    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), notExists(wentBefore), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), isNotNull(deliveries.proof), lte(deliveries.readBy, new Date(Date.now() + 5 * DAY_MS)), ofThisOne()))
-    .orderBy(deliveries.readBy)
+    .where(and(...(only === undefined ? [] : [eq(deliveries.tenant, only)]), notExists(wentBefore), eq(deliveries.category, 'Required'), eq(deliveries.phase, 'Held'), isNotNull(deliveries.digestId), gt(deliveries.proofExpiresAt, sql`now()`), or(lte(deliveries.readBy, within(BY_POST_DAYS)), lte(deliveries.proofExpiresAt, within(TO_MAIL_DAYS))), ofThisOne()))
+    .orderBy(sql`least(${deliveries.readBy}, ${deliveries.proofExpiresAt})`)
     .limit(2_000)
   let done = 0
-  for (const one of some.filter(({ readBy, digest: its }) => readBy && waitsUntil(readBy, its) <= new Date())) {
+  for (const one of some.filter(({ readBy, proofExpiresAt, digest: its }) => readBy && proofExpiresAt && waitsUntil({ readBy, proofExpiresAt }, its) <= new Date())) {
     const went = await database.transaction(async (tx) => {
-      // The digest before what is in it, as everywhere. Going out this very moment, it is not late.
-      const [its] = await tx.select({ phase: deliveries.phase }).from(deliveries).where(ofDelivery(one.digest)).for('update')
+      // Going out this very moment, it is not late.
+      const [its] = await tx.select({ phase: deliveries.phase }).from(deliveries).where(ofDelivery(one.digest)).for(TO_CHANGE)
       const [going] = await tx.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, one.tenant), eq(attempts.deliveryId, one.digest.id), eq(attempts.phase, 'Sending'))).limit(1)
       if (its?.phase !== 'Waiting' || going) return false
-      const [delivery] = await tx.select().from(deliveries).where(ofDelivery(one)).for('update')
+      const [delivery] = await tx.select().from(deliveries).where(ofDelivery(one)).for(TO_CHANGE)
       if (delivery?.phase !== 'Held' || delivery.digestId !== one.digest.id) return false
-      const [attempt] = await tx.select().from(attempts).where(and(eq(attempts.tenant, one.tenant), eq(attempts.deliveryId, one.id))).orderBy(desc(attempts.createdAt)).limit(1).for('update')
+      const [attempt] = await tx.select().from(attempts).where(and(eq(attempts.tenant, one.tenant), eq(attempts.deliveryId, one.id))).orderBy(desc(attempts.createdAt)).limit(1).for(TO_CHANGE)
       await moveTo(tx, attempt, { phase: 'Cancelled' })
       // Another attempt, as one that somebody has sent again: how they like to hear from the organization has had its say.
       await tx.insert(attempts).values({ tenant: one.tenant, id: randomUUID(), deliveryId: one.id, method: 'Email', phase: 'Waiting', bulk: attempt.bulk, nextTryAt: one.digest.createdAt })

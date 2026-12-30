@@ -27,6 +27,35 @@ News is not sent like this one. Give it a `category` and a digest version, and i
 
 The same to many people is [a `Mailing`](/overview/mailings).
 
+## At a time
+
+With `sendAt` an email goes at a time the app gives, and not at once:
+
+```json
+{ "sendAt": "2026-12-30T09:00:00-05:00", "timeZone": "America/New_York" }
+```
+
+It is never sent before then, and goes when [the schedule](/overview/queue#the-schedule)
+next looks, some minutes later at most. `sendAt` can be 40 days ahead, and has to be
+before `readBy` and `expiresAt`. A time that has passed is now.
+
+`timeZone` is whose time that is. The pages here say it in that, and count
+[the days a letter takes](/overview/paper#mail-it-by) by its calendar. Without one they
+use UTC.
+
+A letter does not wait. It is there to be printed and mailed as soon as it is asked for,
+since it takes days where an email takes a minute. That is so for whoever would rather
+have it on paper, too, which [an app is not told](/overview/digests#on-paper).
+
+What cannot reach somebody is found at once, and not on the day: `Failed`, with a
+`reason`, as for anything else.
+
+News has no `sendAt`: it goes as often as each person likes.
+
+One that waits can be sent sooner, or stopped, by whoever looks after deliveries. An app
+can do so with [a mailing](/overview/mailings#another-time-or-not-at-all), of one person
+if need be.
+
 ## Showing that you write to them
 
 Beside each account goes a `proof`: a token the app signs that it writes to this
@@ -45,6 +74,7 @@ have a proof last:
 
 - as long as `expiresAt`, for a code;
 - 40 days or more, for anything [a digest](/overview/digests) may bring, unless it is over sooner;
+- a day longer than `sendAt`, for what has one, unless it is over sooner;
 - 60 days, for anything else. A letter may come back, and go another way.
 
 One that is wrong, or too short, is refused with a 422, and nothing is sent. Keep the
@@ -121,7 +151,8 @@ It goes out whole, and is blacked out in everything that is kept: the subject,
 the HTML, and the text, however HTML or a link writes it. One that is not found
 in the HTML, or in the text, is refused, and nothing is sent. Something with a
 secret in it goes the way it was asked to or not at all, so a code meant for an
-inbox is never printed.
+inbox is never printed. For somebody who has everything on paper, and no email, it
+fails as it is asked for, and not only at its `sendAt`.
 
 Give it an `expiresAt` as well. After that it is not sent, whatever kept it.
 
@@ -141,7 +172,7 @@ with, whose other half is at the app's `/auth/jwks`. The two share no secret.
 | Header | `typ` is `fg-delivery+jwt` |
 | `iss`, `aud` | The app's URL, and this service's, for this site |
 | `iat`, `exp`, `jti` | For two minutes at most, and once. The app's clock may be 5 seconds off |
-| `digest` | The SHA-256 of the body, in base64url. For a `GET`, of what comes after `/api/v1alpha1/` |
+| `digest` | The SHA-256 of the body, in base64url. For a `GET`, of what comes after `/api/v1alpha1/`: `mailings/{name}`. For a `DELETE`, of the same after its own name: `DELETE mailings/{name}` |
 
 Which apps there are is the deployment's to say: those mounted beside this one,
 and any that `FG_DELIVERY_SERVICE_<NAME>_URL` names. An app sees what it sent, and

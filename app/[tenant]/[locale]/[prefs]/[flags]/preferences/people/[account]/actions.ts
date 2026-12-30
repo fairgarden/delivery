@@ -8,13 +8,14 @@ import { href, type Place } from '@fairgarden/delivery/lib/href'
 import { choicesOf, heardBy, saveChoices, somebodyAt } from '@fairgarden/delivery/lib/preferences'
 import { paperDigestsOf } from '@fairgarden/delivery/lib/settings'
 import { siteOf } from '@fairgarden/delivery/lib/site-request'
-import { overseerActing } from '@fairgarden/delivery/lib/viewer'
+import type { Unsent } from '@fairgarden/delivery/lib/unsent'
+import { orStays, overseerActing } from '@fairgarden/delivery/lib/viewer'
 
 /** What somebody said when they were asked, as whoever asked them writes it down. */
-export async function saveTheirs(place: Place, account: string, form: FormData): Promise<void> {
+export async function saveTheirs(place: Place, account: string, _before: Unsent | null, form: FormData): Promise<Unsent> {
   const site = await siteOf(place.tenant)
   const overseer = await overseerActing(site)
-  if (!overseer) redirect(href('/', place))
+  if (!overseer) return orStays(site, place, `/preferences/people/${encodeURIComponent(account)}`, form)
   const { tenant } = site
   if (!(await somebodyAt(tenant, account))) redirect(href('/preferences/people', place))
   const [kept, paper] = await Promise.all([choicesOf(tenant, account), paperDigestsOf(tenant)])

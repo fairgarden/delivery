@@ -79,7 +79,8 @@ const MOST_BYTES = 24 * 1024 * 1024
 /**
  * Which app a request is from, and its body as that app signed it; or, for one
  * that has none, what it is `about`, which the app signs in its place: what
- * comes after `/api/v1alpha1/` in the address.
+ * comes after `/api/v1alpha1/` in the address, with `DELETE` before it for one
+ * that takes something back.
  * Undefined for anybody else, and for a request that was made before. Throws
  * `TooLargeError`.
  */

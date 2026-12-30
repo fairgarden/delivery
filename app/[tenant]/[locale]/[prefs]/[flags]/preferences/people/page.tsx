@@ -22,7 +22,7 @@ const A_PAGE = 50
 
 /** Whom there is to ask, by name alone: what each has said is on a page of its own, and opening that is written down. */
 export default async function PeoplePage({ params, searchParams }: PageProps & { searchParams: Promise<{ page?: string; find?: string }> }) {
-  const { site, place } = await overseerOf(params, '/preferences/people')
+  const { site, place } = await overseerOf(params, '/preferences/people', searchParams)
   const asked = await searchParams
   const search = (typeof asked.find === 'string' ? asked.find : '').trim().slice(0, 100)
   const count = await countPeople(site.tenant, search)
