@@ -131,9 +131,9 @@ const whyNotSmtp = ({ code, responseCode = 0, command = '', response = '' }: { c
   if (/relay/i.test(response)) return 'Account'
   if (command === 'MAIL FROM') return 'Domain'
   if (command !== 'RCPT TO') return 'Refused'
-  // It can be of who writes as well, or of how much: only of what is said of the inbox is it known. A 5.1 is of the address, and a 5.2 of what is there.
-  const [, about] = /\b5\.(\d)\.\d/.exec(response) ?? []
-  const isOfInbox = about ? about === '1' || about === '2' : /\b(user|mailbox|inbox|recipient|account)\b/i.test(response) && !/\b(sender|sending|client|host|limit|exceeded|blocked|policy)\b/i.test(response)
+  // It can be of who writes as well, or of how much: only of what is said of the inbox is it known. A 5.1 is of the address, but for 5.1.7 and 5.1.8, which are of the sender’s, and a 5.2 is of what is there.
+  const [said, about] = /\b5\.(\d)\.\d+/.exec(response) ?? []
+  const isOfInbox = about ? (about === '1' && said !== '5.1.7' && said !== '5.1.8') || about === '2' : /\b(user|mailbox|inbox|recipient|account)\b/i.test(response) && !/\b(sender|sending|client|host|limit|exceeded|blocked|policy)\b/i.test(response)
   return isOfInbox ? 'NoInbox' : 'Refused'
 }
 

@@ -107,7 +107,7 @@ describe('a mail server', () => {
 
   it.each([
     ['Bounced', ['5.1.1 User unknown', '5.2.2 The mailbox is full', 'No such user here', 'Requested action not taken: mailbox unavailable', 'Recipient address rejected: they moved']],
-    ['Refused', ['5.7.1 Blocked by our policy', '5.4.5 Daily user sending limit exceeded', 'This account exceeded the max emails per hour', 'Sender verify failed', 'Client host blocked']],
+    ['Refused', ['5.7.1 Blocked by our policy', '5.4.5 Daily user sending limit exceeded', '5.1.8 Sender address rejected: Domain not found', 'This account exceeded the max emails per hour', 'Sender verify failed', 'Client host blocked']],
   ])('is %s where it says so of the inbox, or of who writes', async (reason, all) => {
     refuses = 550
     for (const words of all) {
