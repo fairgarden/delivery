@@ -54,13 +54,13 @@ export class EmailNotConfigured extends Error {
 }
 
 /**
- * Why one did not go. `Refused` is about this email, or this address, and for
- * good; `NotNow` is too, and for now, as a mail server says of whoever it does not
+ * Why one did not go. `Refused` is about this email, and `NoInbox` about this
+ * address, each for good; `NotNow` is too, and for now, as a mail server says of whoever it does not
  * know yet. Everything else is about what it goes through, and passes: too many at
  * once (`Rate`), or in a day (`Quota`); the account turned away (`Account`), or
  * the domain it is from (`Domain`); or no answer (`Away`).
  */
-export type WhyNot = 'Refused' | 'NotNow' | 'Rate' | Exclude<HeldFor, 'Contacts'>
+export type WhyNot = 'Refused' | 'NoInbox' | 'NotNow' | 'Rate' | Exclude<HeldFor, 'Contacts'>
 
 /** It did not go. */
 export class NotSent extends Error {
@@ -129,7 +129,12 @@ const whyNotSmtp = ({ code, responseCode = 0, command = '', response = '' }: { c
   if (/throttl|too many|\brates?\b|ratelimit/i.test(response) && responseCode < 500) return 'Rate'
   if (responseCode < 500) return responseCode >= 400 && command === 'RCPT TO' ? 'NotNow' : 'Away'
   if (/relay/i.test(response)) return 'Account'
-  return command === 'MAIL FROM' ? 'Domain' : 'Refused'
+  if (command === 'MAIL FROM') return 'Domain'
+  if (command !== 'RCPT TO') return 'Refused'
+  // It can be of who writes as well, or of how much: only of what is said of the inbox is it known. A 5.1 is of the address, but for 5.1.7 and 5.1.8, which are of the sender’s, and a 5.2 is of what is there.
+  const [said, about] = /\b5\.(\d)\.\d+/.exec(response) ?? []
+  const isOfInbox = about ? (about === '1' && said !== '5.1.7' && said !== '5.1.8') || about === '2' : /\b(user|mailbox|inbox|recipient|account)\b/i.test(response) && !/\b(sender|sending|client|host|limit|exceeded|blocked|policy)\b/i.test(response)
+  return isOfInbox ? 'NoInbox' : 'Refused'
 }
 
 const bySmtp = async (url: string, { id, from, to, subject, html, text, replyTo, files = [], unsubscribe }: Message): Promise<Sent> => {

@@ -868,6 +868,12 @@ export interface Messages {
   }>
   /**
    * ```ftl
+   * act-letter-instead = It goes by mail now, as everyone is to have it and an email doesn’t reach them.
+   * ```
+   */
+  ActLetterInstead: Message<Record<never, never>>
+  /**
+   * ```ftl
    * act-tried-again-by = had it tried again.
    * ```
    */

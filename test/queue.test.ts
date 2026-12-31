@@ -34,8 +34,8 @@ const send = async (more: object = {}) => {
   const { metadata, status } = await (await service.takeRequest(await world.signed('POST', 'deliveries', { spec: { recipient: { account: 'rosa' }, ...letter, ...more } }), segment)).json()
   return { id: metadata.name as string, status }
 }
-const mailing = async (many: number) =>
-  (await (await service.takeMailing(await world.signed('POST', 'mailings', { spec: { recipients: Array.from({ length: many }, (_, place) => ({ account: `m${place}` })), ...letter } }), segment)).json()).metadata.name as string
+const mailing = async (many: number, more: object = {}) =>
+  (await (await service.takeMailing(await world.signed('POST', 'mailings', { spec: { recipients: Array.from({ length: many }, (_, place) => ({ account: `m${place}` })), ...letter, ...more } }), segment)).json()).metadata.name as string
 const attemptOf = async (id: string) => (await database.pool.query('select phase, reason, tries::int, extract(epoch from next_try_at - now())::float as seconds from delivery_attempts where delivery_id = $1 order by created_at desc', [id])).rows[0]
 const gates = async () => (await database.pool.query('select name, held_for from delivery_gates where held_for is not null order by name')).rows
 /** As much later as that. */
@@ -61,6 +61,54 @@ beforeEach(async () => {
   answer = GOES
   got.length = 0
   await database.pool.query('truncate delivery_mailings, delivery_deliveries, delivery_gates cascade')
+})
+
+describe('what every member is to have', () => {
+  const status = async (name: string) => (await (await service.describeMailing(await world.signed('GET', `mailings/${name}`), segment, name)).json()).status
+  const required = { category: 'Required' }
+
+  it('waits for as long as nothing gets through, and is then a letter to whoever has an address', async () => {
+    world.accounts.set('m0', { name: 'Member 0', email: 'm0@example.org', address: { street_address: '422 E 11th St' } })
+    const name = await mailing(2, required)
+    answer = says(500, 'application_error')
+    await service.work(TENANT)
+    expect(await status(name)).toMatchObject({ waiting: 2, sent: 0, failed: 0, letters: { toMail: 0 } })
+    for (let day = 0; day < 12; day++) {
+      await later()
+      await service.work(TENANT)
+    }
+    expect(await status(name)).toMatchObject({ waiting: 1, sent: 0, failed: 1, letters: { toMail: 1, mailed: 0 } })
+  })
+
+  it('is a letter after a day where only their address does not take it', async () => {
+    world.accounts.set('m0', { name: 'Member 0', email: 'm0@example.org', address: { street_address: '422 E 11th St' } })
+    const [theirs, news] = [await mailing(1, required), await mailing(1)]
+    answer = says(409, 'concurrent_idempotent_requests')
+    // As long as that takes: some seconds, a minute, and so on up to twelve hours.
+    for (const wait of ['0 seconds', '5 seconds', '1 minute', '5 minutes', '30 minutes', '2 hours', '6 hours']) {
+      await later(wait)
+      await service.work(TENANT)
+      expect(await status(theirs)).toMatchObject({ waiting: 1, letters: { toMail: 0 } })
+    }
+    await later('12 hours')
+    await service.work(TENANT)
+    expect(await status(theirs)).toMatchObject({ waiting: 1, letters: { toMail: 1 } })
+    // What is not to be had by everybody is tried for as long as anything is.
+    expect((await database.pool.query('select a.method, a.phase from delivery_attempts a join delivery_deliveries d on d.id = a.delivery_id where d.mailing_id = $1', [news])).rows).toEqual([{ method: 'Email', phase: 'Waiting' }])
+  })
+
+  it('is no letter where the provider turns the email itself away, which it does for everybody', async () => {
+    world.accounts.set('m0', { name: 'Member 0', email: 'm0@example.org', address: { street_address: '422 E 11th St' } })
+    const name = await mailing(2, required)
+    answer = says(422, 'validation_error', 'The html is too long')
+    await service.work(TENANT)
+    expect(await status(name)).toMatchObject({ waiting: 0, failed: 2, letters: { toMail: 0 } })
+    // Once that is seen to, it goes again by the one button that there is for all of them.
+    answer = GOES
+    expect(await service.sendRest(TENANT, name, 'secretary', 'Email')).toBe(2)
+    await service.work(TENANT)
+    expect(await status(name)).toMatchObject({ waiting: 0, sent: 2, lastSentAt: expect.any(String) })
+  })
 })
 
 describe('what is due', () => {

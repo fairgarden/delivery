@@ -344,6 +344,29 @@ export const forgetProofs = async (database: Executor): Promise<void> => {
   }
 }
 
+/** Why an email reaches somebody by no address they have, where a letter may. Not where it was `Refused`: that is mostly for what it says, or who it is from, so it is of everybody in a mailing, and somebody is to see to that. */
+const FOR_A_LETTER: readonly Reason[] = ['NoAddress', 'NotReached', 'Bounced']
+
+/** Whether something would go in a letter where an email doesn't reach them: see `letterInstead`. */
+export const isForALetter = (delivery: Pick<Delivery, 'category' | 'censored' | 'phase' | 'method' | 'account' | 'digestId' | 'sendAt' | 'proof' | 'proofExpiresAt' | 'expiresAt'>): boolean => delivery.category === 'Required' && canGoAgain({ ...delivery, phase: 'Failed' }) && !isOver(delivery)
+
+/**
+ * What everybody is to have goes in a letter to whoever an email can't reach,
+ * by itself: it is on *To do* at once, for whoever looks after deliveries to
+ * print and mail. Not with a secret in it, nor once it has gone on paper
+ * before; and somebody's digest is no letter of its own.
+ */
+export const letterInstead = async (tx: Executor, { tenant, id }: Pick<Delivery, 'tenant' | 'id'>, { method, reason }: { method: Method; reason?: Reason | null }): Promise<void> => {
+  if (method !== 'Email' || !reason || !FOR_A_LETTER.includes(reason)) return
+  const [delivery] = await tx.select().from(deliveries).where(ofDelivery({ tenant, id }))
+  if (!delivery || !isForALetter(delivery)) return
+  const [before] = await tx.select({ id: attempts.id }).from(attempts).where(and(eq(attempts.tenant, tenant), eq(attempts.deliveryId, id), ne(attempts.method, 'Email'))).limit(1)
+  if (before) return
+  await tx.insert(attempts).values({ tenant, id: randomUUID(), deliveryId: id, method: 'Mail', phase: 'Waiting', nextTryAt: sql`now()` })
+  await tx.update(deliveries).set({ phase: 'Waiting', reason: null, method: 'Mail', updatedAt: sql`now()` }).where(ofDelivery(delivery))
+  await record(tx, delivery, 'another_way', { method: 'Mail' })
+}
+
 /*
  * What a provider says became of an email.
  */
@@ -381,6 +404,7 @@ const cameOfOne = async (which: SQL | undefined, outcome: Outcome): Promise<bool
     // One mail server took it, and another has sent it back since: whoever looks after deliveries is to know.
     else await moveTo(tx, attempt, { phase: 'Failed', reason: 'Bounced', receivedOn: null })
     await record(tx, delivery, outcome === 'delivered' ? 'delivered' : 'failed', { method: attempt.method })
+    if (outcome === 'bounced') await letterInstead(tx, delivery, { method: attempt.method, reason: 'Bounced' })
     return true
   })
 

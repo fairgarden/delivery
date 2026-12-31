@@ -361,7 +361,7 @@ const said = ({ act, method, by }: Event, app: string, methodWords: string): Rea
     case 'envelope':
       return <LocaleDeliveries.ActEnvelopeBy />
     case 'another_way':
-      return method ? <LocaleDeliveries.ActAnotherWayBy method={methodWords} /> : null
+      return !by ? <LocaleDeliveries.ActLetterInstead /> : method ? <LocaleDeliveries.ActAnotherWayBy method={methodWords} /> : null
     case 'tried_again':
       return <LocaleDeliveries.ActTriedAgainBy />
     case 'held':

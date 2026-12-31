@@ -157,7 +157,7 @@ describe('before its time', () => {
     expect(letter).toMatchObject({ recipientName: 'May Ito', hasFiles: false })
     expect(await service.letterOf(TENANT, letter.id, 'ana')).toMatchObject({ html: expect.stringContaining('Dear may, come.') })
     await service.mailed(TENANT, letter.id, 'ana', { on: '2026-12-28', tracking: null })
-    expect((await asked(name)).status.letters).toEqual({ toMail: 0, mailed: 1 })
+    expect((await asked(name)).status.letters).toEqual({ toMail: 0, mailed: 1, lastMailedOn: '2026-12-28' })
     // One that comes back was mailed all the same.
     await service.cameBack(TENANT, letter.id, 'ana')
     expect((await asked(name)).status).toMatchObject({ failed: 1, letters: { toMail: 0, mailed: 1 } })

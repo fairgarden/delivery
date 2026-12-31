@@ -253,7 +253,8 @@ export const openApiFor = ({ url, issuer }: Pick<Site, 'url' | 'issuer'>) => {
         }),
         Mailing: object('Mailing', schemaOf(MailingSpec), {
           total: { type: 'integer', description: 'How many people it is for.' },
-          waiting: { type: 'integer' },
+          waiting: { type: 'integer', description: 'It has yet to go to them: by email, or as a letter that nobody has mailed.' },
+          lastSentAt: { type: 'string', format: 'date-time', description: 'When the last of the emails went. Left out until one has, and of news.' },
           handled: { type: 'integer', description: 'Seen to, for news: in place of everything but `cancelled`, as how each person gets it, and whether, is not said.' },
           sent: { type: 'integer', description: 'Sent, with nothing that says it arrived.' },
           delivered: { type: 'integer' },
@@ -262,8 +263,12 @@ export const openApiFor = ({ url, issuer }: Pick<Site, 'url' | 'issuer'>) => {
           opened: { type: 'integer', description: 'How many opened it, roughly, with `spec.trackOpens`. For news, of ten people or more.' },
           letters: {
             type: 'object',
-            description: 'With `spec.sendAt`: how many letters there are, for those who get it on paper. Whose they are is not said.',
-            properties: { toMail: { type: 'integer', description: 'Still to be printed and mailed.' }, mailed: { type: 'integer', description: 'Mailed already.' } },
+            description: 'How many letters there are, for those who get it on paper. Whose they are is not said. Of news, only with `spec.sendAt`.',
+            properties: {
+              toMail: { type: 'integer', description: 'Still to be printed and mailed.' },
+              mailed: { type: 'integer', description: 'Mailed already.' },
+              lastMailedOn: { type: 'string', format: 'date', description: 'The day the last of them was mailed, as whoever mailed it says. Left out until one is, and of news.' },
+            },
           },
           takenBack: { type: 'integer', description: 'How many people do not get it after all. In the answer to `DELETE` alone.' },
           gone: { type: 'integer', description: 'How many it had gone to by then. In the answer to `DELETE` alone.' },

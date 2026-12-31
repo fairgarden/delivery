@@ -707,7 +707,7 @@ export interface Messages {
   ReasonNotReached: Message<Record<never, never>>
   /**
    * ```ftl
-   * reason-refused = The mail server would not take it for that address.
+   * reason-refused = The mail server turned the email itself away. It may do so for everybody.
    * ```
    */
   ReasonRefused: Message<Record<never, never>>

@@ -16,7 +16,7 @@ it('says what an app may ask for, and what it is told', () => {
   expect([Object.keys(change.metadata.properties), Object.keys(change.spec.properties)]).toEqual([['name'], ['sendAt']])
   expect(Object.keys(takeBack.responses)).toEqual(['200', '404', '422', 'default'])
   // How many letters, and not whose.
-  expect(Object.keys(Mailing.properties.status.properties.letters.properties)).toEqual(['toMail', 'mailed'])
+  expect(Object.keys(Mailing.properties.status.properties.letters.properties)).toEqual(['toMail', 'mailed', 'lastMailedOn'])
   expect(Object.keys(Delivery.properties.status.properties)).not.toContain('letters')
   // What somebody chose is said in no word of it.
   expect(Delivery.properties.status.properties.phase.enum).toContain('Handled')

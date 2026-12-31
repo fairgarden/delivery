@@ -41,7 +41,7 @@ describe('a mailing', () => {
     expect(response.status).toBe(201)
     const { metadata, status } = await response.json()
     // The app is not kept waiting.
-    expect(status).toEqual({ total: 2, waiting: 2, sent: 0, delivered: 0, failed: 0, cancelled: 0 })
+    expect(status).toEqual({ total: 2, waiting: 2, sent: 0, delivered: 0, failed: 0, cancelled: 0, letters: { toMail: 0, mailed: 0 } })
     await whatWasLeft()
     const mailbox = (await service.mailbox()).toSorted((a, b) => a.to.localeCompare(b.to))
     expect(mailbox).toMatchObject([
@@ -143,6 +143,69 @@ it('is not lost by going back: one that is still going out stops that', async ()
   await expect(database.pool.query(stops)).resolves.toBeDefined()
 })
 
+describe('how far it is', () => {
+  const required = { category: 'Required', unsubscribe: undefined }
+
+  it('says when the last email went, and the day the last letter was mailed, and not of whom', async () => {
+    const values = { firstName: 'May', token: 'm-108108' }
+    const name = await made({ ...required, recipients: [rosa, { account: 'may', values }] })
+    expect((await asked(name)).status).toMatchObject({ waiting: 2 })
+    await whatWasLeft()
+    // The one who has no email has a letter, by itself.
+    const first = (await asked(name)).status
+    expect(first).toMatchObject({ waiting: 1, sent: 1, failed: 0, letters: { toMail: 1, mailed: 0 } })
+    expect(Math.abs(Date.parse(first.lastSentAt) - Date.now())).toBeLessThan(10_000)
+    // Asked for again later, it is still when it went.
+    await database.pool.query("update delivery_events set done_at = done_at - interval '5 hours' where act = 'sent'")
+    const { lastSentAt } = (await asked(name)).status
+    expect(Date.parse(first.lastSentAt) - Date.parse(lastSentAt)).toBe(5 * 60 * 60_000)
+
+    await service.work(TENANT)
+    const [{ id }] = (await service.toDo(TENANT)).toMail
+    await service.mailed(TENANT, id, 'secretary', { on: '2027-01-04', tracking: null })
+    const { status } = await asked(name)
+    expect(status).toMatchObject({ waiting: 0, sent: 2, lastSentAt, letters: { toMail: 0, mailed: 1, lastMailedOn: '2027-01-04' } })
+    expect(JSON.stringify(status)).not.toMatch(/may|rosa/i)
+  })
+
+  it('is a letter to whoever an email comes back from, and stays one that was mailed where that comes back too', async () => {
+    const name = await made({ ...required, recipients: [{ account: 'sam', values: { firstName: 'Sam', token: 's-108108' } }] })
+    await whatWasLeft()
+    expect((await asked(name)).status).toMatchObject({ waiting: 0, sent: 1 })
+    const [{ id }] = (await database.pool.query('select id from delivery_deliveries')).rows
+    const { attempts: [email] } = (await service.findDelivery(TENANT, id))!
+    for (let again = 0; again < 2; again += 1) await service.cameOfAttempt(TENANT, email.id, 'bounced')
+    await service.work(TENANT)
+    const { delivery, attempts, events } = (await service.findDelivery(TENANT, id))!
+    expect(delivery).toMatchObject({ phase: 'Waiting', method: 'Mail', reason: null })
+    expect(attempts.map(({ method, phase, reason }) => [method, phase, reason])).toEqual([['Mail', 'Waiting', null], ['Email', 'Failed', 'Bounced']])
+    expect(events.slice(-2).map(({ act, by }) => [act, by])).toEqual([['failed', null], ['another_way', null]])
+    expect((await service.toDo(TENANT)).toMail.map((one) => one.id)).toEqual([id])
+    expect((await asked(name)).status).toMatchObject({ waiting: 1, sent: 0, failed: 0, letters: { toMail: 1, mailed: 0 } })
+    await service.mailed(TENANT, id, 'secretary', { on: '2027-01-05', tracking: null })
+    await service.cameBack(TENANT, id, 'secretary')
+    // Whoever looks after deliveries sees to it from here: it goes round no more by itself.
+    await service.work(TENANT)
+    expect((await service.findDelivery(TENANT, id))!.attempts).toHaveLength(2)
+    expect((await asked(name)).status).toMatchObject({ waiting: 0, failed: 1, letters: { toMail: 0, mailed: 1, lastMailedOn: '2027-01-05' } })
+  })
+
+  it.each([
+    ['what is for one person at once', {}],
+    ['what has something secret in it', { ...required, secretValues: ['token'] }],
+  ])('is no letter by itself of %s', async (_, more) => {
+    const name = await made({ ...more, recipients: [{ account: 'may', values: { firstName: 'May', token: 'm-108108' } }] })
+    await whatWasLeft()
+    expect((await asked(name)).status).toMatchObject({ waiting: 0, failed: 1, letters: { toMail: 0 } })
+  })
+
+  it('says none of that of news', async () => {
+    const name = await made({ category: 'CanWait', unsubscribe: undefined, digest: { summary: 'Seeds are here.', url: 'https://members.garden.test/news' } })
+    await whatWasLeft()
+    expect(Object.keys((await asked(name)).status).toSorted()).toEqual(['handled', 'total'])
+  })
+})
+
 describe('whom it did not reach', () => {
   const values = { firstName: 'May', token: 'm-108108' }
 
@@ -163,7 +226,7 @@ describe('whom it did not reach', () => {
 
     expect(await service.setRestAside(TENANT, name, 'secretary')).toBe(1)
     expect(await service.mailingsToDo(TENANT)).toEqual([])
-    expect((await asked(name)).status).toEqual({ total: 3, waiting: 1, sent: 1, delivered: 0, failed: 0, cancelled: 1 })
+    expect((await asked(name)).status).toEqual({ total: 3, waiting: 1, sent: 1, delivered: 0, failed: 0, cancelled: 1, lastSentAt: expect.any(String), letters: { toMail: 1, mailed: 0 } })
   })
 
   it('is not sent it again once there is nothing left to look them up with, and still says why it did not arrive', async () => {

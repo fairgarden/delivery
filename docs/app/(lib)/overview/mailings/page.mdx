@@ -83,6 +83,32 @@ It says how many, and not whose they are: how somebody likes to hear from the
 organization is theirs to say. So the `status` of each one's delivery has no `method`
 until it has gone.
 
+### When everybody had it
+
+Where the days before a vote are counted from when everybody was told, the app has to know
+when that was. Of anything but news, the same `status` says how far it is:
+
+```json
+{
+  "status": {
+    "total": 48,
+    "waiting": 3,
+    "sent": 45,
+    "lastSentAt": "2026-12-30T14:02:11.000Z",
+    "letters": { "toMail": 2, "mailed": 1, "lastMailedOn": "2027-01-02" }
+  }
+}
+```
+
+- `waiting` is how many it has yet to go to. Of the three here, two are letters, and one is an
+  email, which may have been tried and is tried again. Everybody has been sent it, or can't be,
+  once there are none.
+- `lastSentAt` is when the last email went, whenever somebody asks.
+- `toMail` is how many letters are still to be mailed: of those who get theirs on paper, and of those
+  whom [an email didn't reach](/overview/sending#how-it-goes), where it is `Required`.
+- `lastMailedOn` is the day the last letter was mailed, as whoever mailed it says, and not the
+  day they wrote that down.
+
 ### Another time, or not at all
 
 While it waits, `PATCH /mailings/{name}` gives it another time, and nothing else:

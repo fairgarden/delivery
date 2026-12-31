@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, max, or, sql, type SQL } from 'drizzle-orm'
 import { API_VERSION, PageUrl, Subject, UnsubscribeUrl, type MailingSpec } from './api.ts'
 import { has, SHORTEST_SECRET } from './censor.ts'
 import { isPreview } from './config.ts'
@@ -339,6 +339,38 @@ const toldCounts = async (tenant: string, id: string, category: Mailing['categor
   return known < FEWEST_TO_COUNT ? { total, handled: total } : { total, handled: total - stopped, cancelled: stopped, ...alsoOpened }
 }
 
+/**
+ * How far the sending of it is, for an app that counts days from when everybody
+ * had been sent it: when the last email went; how many letters are still to be
+ * mailed, and the day the last one was, as whoever mailed it says. Of which of
+ * them is not said, nor any of it of news: how each person gets that is theirs
+ * to say.
+ */
+const howFar = async (tenant: string, id: string) => {
+  const database = await db()
+  const ofIt = and(eq(deliveries.tenant, tenant), eq(deliveries.mailingId, id))
+  const onPaper = sql`${attempts.method} <> 'Email'`
+  const [[sent], [last]] = await Promise.all([
+    database
+      .select({
+        toMail: sql<number>`(count(*) filter (where ${onPaper} and ${inArray(attempts.phase, ['Waiting', 'Sending'])}))::int`,
+        // One that came back since was mailed all the same.
+        mailed: sql<number>`(count(distinct ${deliveries.id}) filter (where ${onPaper} and ${attempts.sentOn} is not null))::int`,
+        lastMailedOn: sql<string | null>`(max(${attempts.sentOn}) filter (where ${onPaper}))::text`,
+      })
+      .from(deliveries)
+      .innerJoin(attempts, and(eq(attempts.tenant, deliveries.tenant), eq(attempts.deliveryId, deliveries.id)))
+      .where(ofIt),
+    database
+      .select({ at: max(events.doneAt) })
+      .from(deliveries)
+      .innerJoin(events, and(eq(events.tenant, deliveries.tenant), eq(events.deliveryId, deliveries.id)))
+      .where(and(ofIt, eq(events.act, 'sent'), eq(events.method, 'Email'))),
+  ])
+  const { toMail, mailed, lastMailedOn } = sent
+  return { ...(last.at ? { lastSentAt: last.at.toISOString() } : {}), letters: { toMail, mailed, ...(lastMailedOn ? { lastMailedOn } : {}) } }
+}
+
 /** As the app that sent it has it. */
 export const mailingAsObject = async (tenant: string, id: string, service: string) => {
   const mailing = await mailingAt(tenant, id, service)
@@ -346,7 +378,7 @@ export const mailingAsObject = async (tenant: string, id: string, service: strin
   const { opened, tracked, toMail, mailed, upToThem: _upToThem, canStop: _canStop, takenBack: _takenBack, ...counts } = (await countsOf(tenant, [id])).get(id) ?? NONE
   const { fromName, mailbox, idempotencyKey } = mailing
   // How many, and nothing of whose they are.
-  const letters = mailing.sendAt ? { letters: { toMail, mailed } } : {}
+  const goes = mailing.category !== 'CanWait' ? await howFar(tenant, id) : mailing.sendAt ? { letters: { toMail, mailed } } : {}
   return {
     apiVersion: API_VERSION,
     kind: 'Mailing',
@@ -361,7 +393,7 @@ export const mailingAsObject = async (tenant: string, id: string, service: strin
       ...(mailing.tags.length > 0 ? { tags: mailing.tags } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
     },
-    status: { ...(mailing.category === 'AtOnce' ? { ...counts, ...(tracked ? { opened } : {}) } : await toldCounts(tenant, id, mailing.category, tracked ? opened : undefined)), ...letters },
+    status: { ...(mailing.category === 'AtOnce' ? { ...counts, ...(tracked ? { opened } : {}) } : await toldCounts(tenant, id, mailing.category, tracked ? opened : undefined)), ...goes },
   }
 }
 

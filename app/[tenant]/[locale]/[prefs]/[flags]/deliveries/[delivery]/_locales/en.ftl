@@ -187,6 +187,7 @@ act-envelope-by = opened the envelope to print.
 # Variables:
 #   $method (String) - How it goes now: Mail, say.
 act-another-way-by = had it sent another way: { $method }.
+act-letter-instead = It goes by mail now, as everyone is to have it and an email doesn’t reach them.
 act-tried-again-by = had it tried again.
 act-held = It goes by how often they like to hear from you.
 act-gathered = It was put together from what was waiting for them.

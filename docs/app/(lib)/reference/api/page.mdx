@@ -51,9 +51,9 @@ has theirs on paper.
 | `NoAccount` | Nobody has that account |
 | `NoAddress` | They have no address for that way of going |
 | `NotAllowed` | The organization's documents do not let this app write to people that way, or [its proof](/overview/sending#showing-that-you-write-to-them) is no longer good. What waits longer than that, for a person or a digest, fails so too |
-| `NotReached` | It was tried for three days, and nothing answered. A code that somebody waits for [is given a minute](/overview/queue#when-one-does-not-go) |
-| `Refused` | The provider would not take it for that address |
-| `Bounced`, `Returned` | It came back |
+| `NotReached` | It was tried for three days, and nothing took it, or for a day, where it [becomes a letter](/overview/sending#how-it-goes). A code that somebody waits for [is given a minute](/overview/queue#when-one-does-not-go) |
+| `Refused` | The provider turned the email itself away, for what it says or who it is from |
+| `Bounced`, `Returned` | It came back, or there is no such inbox |
 | `Complained` | They have it, and marked it as junk |
 | `NotFound` | Nobody was there to take it |
 | `Expired` | Its `expiresAt` passed first |
