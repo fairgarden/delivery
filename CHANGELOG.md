@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.5
+
 ## 0.1.0-alpha.4
 
 - A mailing says more of how far it is, for an app that counts days from when everybody had been sent it: `status.lastSentAt`, when the last email went, and `status.letters` for everything but news, with `lastMailedOn`. Letters were said only of what has a `sendAt` ([#9](https://github.com/fairgarden/delivery/pull/9))
