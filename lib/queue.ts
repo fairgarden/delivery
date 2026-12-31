@@ -4,7 +4,7 @@ import { withChoices } from './at-its-foot.ts'
 import { getConfig, isPreview } from './config.ts'
 import { ContactsUnavailable, contactOf, NotAllowed, type Contact } from './contacts.ts'
 import { db, TO_CHANGE } from './db.ts'
-import { filesUnder, inFull, isPaper, moveTo, ofAttempt, ofDelivery, record, sentToMark, today, whole, type Attempt, type Delivery } from './deliveries.ts'
+import { filesUnder, inFull, isForALetter, isPaper, letterInstead, moveTo, ofAttempt, ofDelivery, record, sentToMark, today, whole, type Attempt, type Delivery } from './deliveries.ts'
 import { carrierAt, NotSent, patternAt, sendEmail, type Provider } from './email.ts'
 import { filesOf } from './files.ts'
 import { endTurn, heldAmong, hold, keepTurn, letThrough, placeInLine, slowDown, takeTurn } from './gates.ts'
@@ -44,6 +44,8 @@ const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 /** How long until an email that nobody answered for is tried again, by how often it has been: for three days, near enough. */
 const AGAIN_AFTER_MS = [5_000, MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS, 2 * HOUR_MS, 6 * HOUR_MS, 12 * HOUR_MS, 24 * HOUR_MS, 24 * HOUR_MS]
+/** After so many of those, which is a day at most, what every member is to have goes in a letter to somebody whose address alone doesn't take it: everybody's days can count from when the last of them had it. */
+const MOST_BEFORE_A_LETTER = 7
 /** What somebody took and never said what came of: longer than any one of them can take. */
 const GIVEN_UP_AFTER = '3 minutes'
 /** How long nobody tries, by what is wrong. Amazon has it that a quota is asked after every ten minutes. */
@@ -92,11 +94,12 @@ const moved = async (attempt: Attempt, delivery: Delivery, to: Parameters<typeof
     if (!isMine && !(to.phase === 'Sent' && (now?.phase === 'Sending' || now?.phase === 'Waiting'))) return
     await moveTo(tx, attempt, to)
     if (act) await record(tx, delivery, act, { method: attempt.method })
+    if (to.phase === 'Failed') await letterInstead(tx, delivery, { method: attempt.method, reason: to.reason })
   })
 
-/** Put down what did not go, for a reason that may pass: it is taken up again later each time, and given up on after some days. */
-const again = (attempt: Attempt, delivery: Delivery): Promise<void> => {
-  const wait = AGAIN_AFTER_MS[attempt.tries]
+/** Put down what did not go, for a reason that may pass: it is taken up again later each time, and given up on after some days; or sooner, where it is only `theirs` that is in the way, and it is for a letter then. Whether they have an address for one is found out with that: with none, somebody here sees to it, and nobody else waits for them. */
+const again = (attempt: Attempt, delivery: Delivery, { theirs = false }: { theirs?: boolean } = {}): Promise<void> => {
+  const wait = theirs && attempt.tries >= MOST_BEFORE_A_LETTER && isForALetter(delivery) ? undefined : AGAIN_AFTER_MS[attempt.tries]
   const tries = attempt.tries + 1
   return wait === undefined ? moved(attempt, delivery, { phase: 'Failed', reason: 'NotReached', tries }, 'failed') : moved(attempt, delivery, { phase: 'Waiting', tries, nextTryAt: new Date(Date.now() + wait) })
 }
@@ -219,11 +222,12 @@ const goAt = async (site: Site, siteName: string, { attempt, delivery, early }: 
     logError(`[delivery] ${delivery.id} from ${delivery.service} was not sent`, error)
     const { why, forMs } = error
     if (why === 'Refused') return is({ phase: 'Failed', reason: 'Refused', tries: attempt.tries + 1 }, 'failed')
+    if (why === 'NoInbox') return is({ phase: 'Failed', reason: 'Bounced', tries: attempt.tries + 1 }, 'failed')
     if (why === 'Rate') {
       await slowDown(carrier!, forMs ?? 2_000)
       return later(forMs ?? 2_000)
     }
-    if (why === 'NotNow') return again(attempt, delivery)
+    if (why === 'NotNow') return again(attempt, delivery, { theirs: true })
     const wait = Math.max(forMs ?? 0, HELD_FOR_MS[why])
     await hold(why === 'Domain' ? ways[1] : ways[0], why, wait)
     // No answer may be to this one alone, which is not tried for ever, nor before every other. Where nothing has got through since the last time either, whoever waits for a code is told.

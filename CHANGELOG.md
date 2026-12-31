@@ -2,6 +2,9 @@
 
 ## 0.1.0-alpha.4
 
+- A mailing says more of how far it is, for an app that counts days from when everybody had been sent it: `status.lastSentAt`, when the last email went, and `status.letters` for everything but news, with `lastMailedOn`. Letters were said only of what has a `sendAt` ([#9](https://github.com/fairgarden/delivery/pull/9))
+- **A letter goes by itself where an email doesn't reach somebody**, for what every member is to have (`category: Required`). It is on *To do* as soon as the email comes back, the mail server says that there is no such inbox, their inbox has not taken it for a day, nothing could be sent for three, or they have no email address. Before, somebody had to press *Mail* for each. Where the email itself was turned away, which is so for everybody, it is on *To do* as before. No letter goes by itself for what has a secret in it, for news, or for what is for one person at once ([#9](https://github.com/fairgarden/delivery/pull/9))
+
 ## 0.1.0-alpha.3
 
 - Fixed: whoever signed out at the id service, or in another app, stayed signed in here for up to 12 hours, with *To do* open to the next person at that computer. They are signed out here at once: in that browser, or in all of them where they signed out everywhere. Nothing that is pressed on a page that was open is taken ([#7](https://github.com/fairgarden/delivery/pull/7))

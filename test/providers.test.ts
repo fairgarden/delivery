@@ -52,6 +52,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('a mail server', () => {
   const got: { raw: Buffer; from: string; to: string[] }[] = []
   let refuses: number | undefined
+  let says = 'No'
   let refusesSender: { responseCode: number; words: string } | undefined
   let port: number
 
@@ -60,7 +61,7 @@ describe('a mail server', () => {
       authOptional: true,
       disabledCommands: ['STARTTLS', 'AUTH'],
       onMailFrom: (_, __, callback) => callback(refusesSender ? Object.assign(new Error(refusesSender.words), refusesSender) : null),
-      onRcptTo: (_, __, callback) => callback(refuses ? Object.assign(new Error('No'), { responseCode: refuses }) : null),
+      onRcptTo: (_, __, callback) => callback(refuses ? Object.assign(new Error(says), { responseCode: refuses }) : null),
       onData: (stream, { envelope }, callback) => {
         const pieces: Buffer[] = []
         stream.on('data', (piece: Buffer) => pieces.push(piece))
@@ -78,6 +79,7 @@ describe('a mail server', () => {
   beforeEach(() => {
     got.length = 0
     refuses = undefined
+    says = 'No'
     refusesSender = undefined
   })
 
@@ -101,6 +103,17 @@ describe('a mail server', () => {
     expect((await send()).status).toMatchObject({ phase: 'Waiting' })
     // That is about one address, and keeps nobody else's.
     expect((await database.pool.query('select name from delivery_gates where held_for is not null')).rows).toEqual([])
+  })
+
+  it.each([
+    ['Bounced', ['5.1.1 User unknown', '5.2.2 The mailbox is full', 'No such user here', 'Requested action not taken: mailbox unavailable', 'Recipient address rejected: they moved']],
+    ['Refused', ['5.7.1 Blocked by our policy', '5.4.5 Daily user sending limit exceeded', 'This account exceeded the max emails per hour', 'Sender verify failed', 'Client host blocked']],
+  ])('is %s where it says so of the inbox, or of who writes', async (reason, all) => {
+    refuses = 550
+    for (const words of all) {
+      says = words
+      expect((await send()).status, words).toMatchObject({ phase: 'Failed', reason })
+    }
   })
 
   it.each([
